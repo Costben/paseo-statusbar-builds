@@ -17291,10 +17291,10 @@ index 0000000..8e3d0c7
 +}
 diff --git a/packages/server/src/server/agent/providers/antigravity/native-bridge.test.ts b/packages/server/src/server/agent/providers/antigravity/native-bridge.test.ts
 new file mode 100644
-index 0000000..36af7a6
+index 0000000..abcd828
 --- /dev/null
 +++ b/packages/server/src/server/agent/providers/antigravity/native-bridge.test.ts
-@@ -0,0 +1,2158 @@
+@@ -0,0 +1,2245 @@
 +import { mkdtempSync, mkdirSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 +import os from "node:os";
 +import path from "node:path";
@@ -17307,6 +17307,7 @@ index 0000000..36af7a6
 +import type { ACPProviderHookContext } from "../acp-agent.js";
 +import { createAntigravityProviderHooks } from "./native-bridge.js";
 +import {
++  isLongLivedServiceCommand,
 +  isManageTaskNotRunningError,
 +  parseBackgroundTaskSpawn,
 +  parseManageTaskListIds,
@@ -17396,6 +17397,36 @@ index 0000000..36af7a6
 +    expect(unwrapAntigravityArgString('"./gradlew test"')).toBe("./gradlew test");
 +    expect(unwrapAntigravityArgString("plain text")).toBe("plain text");
 +    expect(unwrapAntigravityArgString(42)).toBeUndefined();
++  });
++
++  test("recognizes long-lived service commands but not finite work", () => {
++    for (const command of [
++      "python3 -m http.server 8000 --bind 0.0.0.0",
++      "cd dist && python3 -m http.server",
++      "npx serve -l 3000 .",
++      "npm run dev",
++      "pnpm preview",
++      "vite --port 5173 --host",
++      "next dev -p 3001",
++      "ssh -N -L 9000:localhost:9000 vps-us",
++      "cloudflared tunnel --url http://localhost:8000",
++      "tail -f /tmp/server.log",
++    ]) {
++      expect(isLongLivedServiceCommand(command), command).toBe(true);
++    }
++    for (const command of [
++      undefined,
++      "",
++      "npm run build",
++      "vite build",
++      "./gradlew assembleDebug",
++      "npm test",
++      "tail -n 50 /tmp/server.log",
++      "ssh vps-us uptime",
++      "curl -sI http://127.0.0.1:8000",
++    ]) {
++      expect(isLongLivedServiceCommand(command), String(command)).toBe(false);
++    }
 +  });
 +
 +  test("parses background task spawn, subagent spawn, and SYSTEM_MESSAGE senders", () => {
@@ -17810,6 +17841,62 @@ index 0000000..36af7a6
 +      provider: "antigravity",
 +      items: null,
 +    });
++  });
++
++  test("treats long-lived service commands as daemons even without IsDaemon", async () => {
++    const harness = createHarness();
++    const sessionHandle = harness.attach();
++    try {
++      harness.setForeground(true);
++      harness.hooks.onForegroundTurnStarting?.(harness.ctx, "serve the build folder");
++
++      appendJsonl(harness.transcriptPath, {
++        step_index: 1,
++        source: "MODEL",
++        type: "PLANNER_RESPONSE",
++        status: "DONE",
++        tool_calls: [
++          {
++            name: "run_command",
++            args: {
++              CommandLine: '"python3 -m http.server 8000 --bind 0.0.0.0"',
++              IsDaemon: "false",
++              toolSummary: '"Static file server"',
++            },
++          },
++        ],
++      });
++      appendJsonl(harness.transcriptPath, {
++        step_index: 2,
++        source: "MODEL",
++        type: "GENERIC",
++        status: "RUNNING",
++        content: `Tool is running as a background task with task id: ${harness.sessionId}/task-1\nTask Description: python3 -m http.server 8000`,
++      });
++
++      await harness.hooks.holdTurnWhile?.({
++        acpSessionId: harness.sessionId,
++        logger: harness.ctx.logger,
++        signal: new AbortController().signal,
++        sawTimeline: true,
++      });
++
++      expect(harness.hooks.canStopRuntime?.(harness.ctx)).toBe(true);
++      expect(harness.events.findLast((event) => event.type === "background_work")).toEqual({
++        type: "background_work",
++        provider: "antigravity",
++        items: [
++          {
++            id: `${harness.sessionId}/task-1`,
++            kind: "monitor",
++            description: "Static file server",
++            command: "python3 -m http.server 8000 --bind 0.0.0.0",
++          },
++        ],
++      });
++    } finally {
++      sessionHandle?.onClose?.();
++    }
 +  });
 +
 +  test("tracks spawned subagents across hold and supports abort and autonomous idle wakeups", async () => {
@@ -19455,10 +19542,10 @@ index 0000000..36af7a6
 +});
 diff --git a/packages/server/src/server/agent/providers/antigravity/native-bridge.ts b/packages/server/src/server/agent/providers/antigravity/native-bridge.ts
 new file mode 100644
-index 0000000..e471395
+index 0000000..c1bdc5a
 --- /dev/null
 +++ b/packages/server/src/server/agent/providers/antigravity/native-bridge.ts
-@@ -0,0 +1,2205 @@
+@@ -0,0 +1,2208 @@
 +import { randomUUID } from "node:crypto";
 +import { readdirSync, readFileSync, statSync } from "node:fs";
 +import { open, readdir, stat } from "node:fs/promises";
@@ -19487,6 +19574,7 @@ index 0000000..e471395
 +  buildAntigravitySettledToolItem,
 +  computeCheckpointPreTokens,
 +  isAntigravityTruthyArg,
++  isLongLivedServiceCommand,
 +  isManageTaskNotRunningError,
 +  parseBackgroundTaskSpawn,
 +  parseManageTaskListIds,
@@ -20201,8 +20289,10 @@ index 0000000..e471395
 +      if (taskSpawn) {
 +        const isSchedule = call?.name === "schedule";
 +        const isDaemon =
-+          (call?.name === "run_command" || isSchedule) &&
-+          isAntigravityTruthyArg(call.args?.IsDaemon);
++          ((call?.name === "run_command" || isSchedule) &&
++            isAntigravityTruthyArg(call.args?.IsDaemon)) ||
++          (call?.name === "run_command" &&
++            isLongLivedServiceCommand(unwrapAntigravityArgString(call.args?.CommandLine)));
 +        const cronExpr = isSchedule
 +          ? unwrapAntigravityArgString(call.args?.CronExpression)?.trim()
 +          : undefined;
@@ -21666,10 +21756,10 @@ index 0000000..e471395
 +}
 diff --git a/packages/server/src/server/agent/providers/antigravity/transcript-log.ts b/packages/server/src/server/agent/providers/antigravity/transcript-log.ts
 new file mode 100644
-index 0000000..a4718a9
+index 0000000..90ff852
 --- /dev/null
 +++ b/packages/server/src/server/agent/providers/antigravity/transcript-log.ts
-@@ -0,0 +1,801 @@
+@@ -0,0 +1,835 @@
 +import { statSync } from "node:fs";
 +import { open, stat } from "node:fs/promises";
 +import os from "node:os";
@@ -21878,6 +21968,40 @@ index 0000000..a4718a9
 +  }
 +  const unwrapped = unwrapAntigravityArgString(value);
 +  return unwrapped !== undefined && unwrapped.trim().toLowerCase() === "true";
++}
++
++// Commands that start a service meant to stay up until someone stops it: static
++// file/HTTP servers, dev servers, port forwards and tunnels, log followers. The
++// model is told to launch these with `IsDaemon: true`; when it forgets, holding
++// the turn for them would keep the agent "running" forever, so they are treated
++// as daemons regardless of the flag.
++const LONG_LIVED_SERVICE_PATTERNS: readonly RegExp[] = [
++  /\bpython[0-9.]*\s+(?:-\S+\s+)*-m\s+(?:http\.server|SimpleHTTPServer)\b/,
++  /\b(?:npx|bunx|pnpm\s+dlx|yarn\s+dlx)\s+(?:-\S+\s+)*(?:serve|http-server|live-server)\b/,
++  /(?:^|[\s;&|(])(?:serve|http-server|live-server|miniserve)(?:\s|$)/,
++  /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|serve|preview)\b/,
++  /\b(?:vite|next|nuxt|nuxi|astro|remix)\s+(?:dev|preview)\b/,
++  /(?:^|[\s;&|(])vite(?:\s+--?\w[\w-]*(?:[=\s]\S+)?)*\s*(?:$|[;&|)])/,
++  /\bwebpack(?:-dev-server|\s+serve)\b/,
++  /\bphp\s+-S\b/,
++  /\bruby\s+-run\s+-e\s*httpd\b/,
++  /\bcaddy\s+(?:file-server|run)\b/,
++  /\bcloudflared\s+(?:tunnel|access)\b/,
++  /\bngrok\s+(?:http|tcp|start)\b/,
++  /\bssh\b[^;&|]*\s-[A-Za-z]*N[A-Za-z]*\b/,
++  /\bsocat\b[^;&|]*\bfork\b/,
++  /\btail\s+(?:-\S+\s+)*-[A-Za-z]*[fF]\b/,
++];
++
++export function isLongLivedServiceCommand(command: string | undefined): boolean {
++  if (command === undefined) {
++    return false;
++  }
++  const trimmed = command.trim();
++  if (trimmed.length === 0) {
++    return false;
++  }
++  return LONG_LIVED_SERVICE_PATTERNS.some((pattern) => pattern.test(trimmed));
 +}
 +
 +export function unwrapAntigravityStringArrayArg(value: unknown): string[] {
