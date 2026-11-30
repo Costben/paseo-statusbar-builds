@@ -1,15 +1,17 @@
 diff --git a/packages/app/app.config.js b/packages/app/app.config.js
-index 713f343..009107b 100644
+index 600fea5..1f43e91 100644
 --- a/packages/app/app.config.js
 +++ b/packages/app/app.config.js
-@@ -1,11 +1,15 @@
+@@ -1,6 +1,7 @@
  const fs = require("node:fs");
  const path = require("node:path");
  const pkg = require("./package.json");
 +const edgeToEdge = require("react-native-edge-to-edge/expo").default;
  const withAndroidAsyncStorageSize = require("./plugins/with-android-async-storage-size");
+ const withAndroidIgnoreBoldText = require("./plugins/with-android-ignore-bold-text");
  const withAndroidOptionalCamera = require("./plugins/with-android-optional-camera");
- const withAndroidProfileable = require("./plugins/with-android-profileable");
+@@ -8,6 +9,9 @@ const withAndroidProfileable = require("./plugins/with-android-profileable");
+ const withAndroidSplashWindowBackground = require("./plugins/with-android-splash-window-background");
  const withFdroidAutolinking = require("./plugins/with-fdroid-autolinking");
  const withPasteInput = require("./plugins/with-paste-input");
 +const withAndroidRotationDelay = require("./plugins/with-android-rotation-delay");
@@ -18,7 +20,7 @@ index 713f343..009107b 100644
  const withAndroidScroll = require("./modules/paseo-scroll/app.plugin");
  const withAndroidDisplayMetrics = require("./modules/paseo-display-metrics/app.plugin");
  const { getNativeReleaseVersion } = require("./native-release-version");
-@@ -143,11 +147,20 @@ export default {
+@@ -145,12 +149,21 @@ export default {
        searchPaths: ["../../node_modules", "./node_modules"],
      },
      plugins: [
@@ -34,6 +36,7 @@ index 713f343..009107b 100644
 +      withAndroidProcessGuard,
        withAndroidScroll,
        withAndroidDisplayMetrics,
+       withAndroidIgnoreBoldText,
 +      withAndroidRotationDelay,
 +      withAndroidMultidisplayManifest,
        [withAndroidAsyncStorageSize, 64],
@@ -727,10 +730,10 @@ index 0000000..ed1765b
 +  }
 +}
 diff --git a/packages/app/src/app/_layout.tsx b/packages/app/src/app/_layout.tsx
-index 4a4ebc9..6c2bcd5 100644
+index cc9dbc5..601ec7d 100644
 --- a/packages/app/src/app/_layout.tsx
 +++ b/packages/app/src/app/_layout.tsx
-@@ -31,6 +31,7 @@ import {
+@@ -32,6 +32,7 @@ import {
    useSyncExternalStore,
  } from "react";
  import { AppState, useWindowDimensions, View } from "react-native";
@@ -738,10 +741,10 @@ index 4a4ebc9..6c2bcd5 100644
  import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
  import { KeyboardProvider } from "react-native-keyboard-controller";
  import { StyleSheet, useUnistyles } from "react-native-unistyles";
-@@ -1027,6 +1028,7 @@ function RootProviders({ children }: { children: ReactNode }) {
- function RootAppTree() {
-   return (
-     <GestureHandlerRootView style={flexStyle}>
+@@ -1023,6 +1024,7 @@ function RootAppTree() {
+       onTouchStart={reportNativeUserActivity}
+       onTouchEnd={reportNativeUserActivity}
+     >
 +      <SystemBars style="auto" />
        <View style={layoutStyles.surfaceFill}>
          <LucideProvider strokeWidth={ICON_STROKE_WIDTH}>
@@ -884,10 +887,10 @@ index a715341..a02adc4 100644
    visit(getTree());
    return {
 diff --git a/packages/app/src/composer/agent-controls/model-sheet.tsx b/packages/app/src/composer/agent-controls/model-sheet.tsx
-index 8d00ca9..ab97c4d 100644
+index 9704170..8aa641d 100644
 --- a/packages/app/src/composer/agent-controls/model-sheet.tsx
 +++ b/packages/app/src/composer/agent-controls/model-sheet.tsx
-@@ -639,7 +639,8 @@ const styles = StyleSheet.create((theme) => ({
+@@ -635,7 +635,8 @@ const styles = StyleSheet.create((theme) => ({
      flexShrink: 0,
    },
    triggerThinking: {
@@ -1079,15 +1082,15 @@ index 0000000..612c2a3
 +  );
 +}
 diff --git a/packages/app/src/composer/dock/index.native.tsx b/packages/app/src/composer/dock/index.native.tsx
-index ab26fe5..1990684 100644
+index 01b2304..dcf2a0c 100644
 --- a/packages/app/src/composer/dock/index.native.tsx
 +++ b/packages/app/src/composer/dock/index.native.tsx
 @@ -7,7 +7,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
  import { HEADER_INNER_HEIGHT } from "@/constants/layout";
  import { resolveContentMaxWidth, useAppSettings } from "@/hooks/use-settings";
  import { KeyboardTranslateView } from "@/keyboard/shift";
--import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
-+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
++import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
  import { View, type LayoutChangeEvent, type ViewProps, StyleSheet } from "react-native";
  import { StyleSheet as ThemedStyleSheet } from "react-native-unistyles";
  import Animated, {
@@ -1099,46 +1102,38 @@ index ab26fe5..1990684 100644
  import { SPACING } from "@/styles/theme";
  
  const ViewportSizing = createContext<SharedValue<ComposerCapacity | undefined> | null>(null);
-@@ -76,20 +77,28 @@ function ComposerViewport({
+@@ -82,18 +83,22 @@ function ComposerViewport({
    );
  }
  
 -/** Bound the complete composer (including its controls), not just the text input. */
+-function ComposerViewportContent({ style, ...props }: ViewProps) {
 +/** Bound the complete composer (including its controls and the chrome above it), not just the text input. */
- function ComposerViewportContent({
-   style,
-   fullscreen = false,
-+  chrome,
-   ...props
--}: ViewProps & { fullscreen?: boolean }) {
-+}: ViewProps & { fullscreen?: boolean; chrome?: SharedValue<number> }) {
++function ComposerViewportContent({ style, chrome, ...props }: ViewProps & { chrome?: SharedValue<number> }) {
    const compact = useIsCompactFormFactor();
    const sizing = useContext(ViewportSizing);
    if (!sizing) throw new Error("ComposerViewportContent requires ComposerViewport");
--  const constraint = useAnimatedStyle(() => ({
+   const constraint = useAnimatedStyle(() => ({
 -    // Only viewport changes and keyboard start/end events trigger layout. Motion
 -    // stays in KeyboardTranslateView and never changes this constraint per frame.
--    maxHeight: resolveComposerSlotCapacity(sizing.value, { compact, fullscreen }),
--  }));
-+  const constraint = useAnimatedStyle(() => {
 +    // Only viewport changes, keyboard start/end events, and a chrome report trigger
 +    // layout. Motion stays in KeyboardTranslateView and never changes this per frame.
-+    const chromeHeight = chrome ? chrome.value : 0;
-+    return {
-+      maxHeight: resolveComposerSlotCapacity(sizing.value, {
-+        compact,
-+        fullscreen,
-+        chrome: chromeHeight,
-+      }),
-+    };
-+  });
+     // Fullscreen styles override it with a static minHeight instead of feeding the mode
+     // in here: Reanimated applies a dependency change frames after the React commit,
+     // so the fullscreen slot would paint clamped to the inline cap first.
+-    maxHeight: resolveInlineComposerCapacity(sizing.value?.capacity, compact),
++    maxHeight: resolveComposerSlotCapacity(sizing.value, {
++      compact,
++      fullscreen: false,
++      chrome: chrome ? chrome.value : 0,
++    }),
+   }));
  
    return (
-     <Animated.View testID="composer-viewport-content" {...props} style={[style, constraint]} />
-@@ -134,6 +143,17 @@ export function ComposerDock({
+@@ -171,6 +176,17 @@ export function ComposerDock({
    const insets = useSafeAreaInsets();
    const contentMaxWidth = resolveContentMaxWidth(useAppSettings().settings);
-   const centeredClearance = useCenteredClearance(insets.bottom);
+   const centeredClearance = useCenteredClearance(insets.bottom, fullscreen);
 +  // Chrome the composer reports above its editing area. The compact cap budgets the
 +  // text, so the tray and the import pill add to it rather than squeeze it.
 +  const chrome = useSharedValue(0);
@@ -1153,10 +1148,10 @@ index ab26fe5..1990684 100644
    const placement = resolveComposerBottomPlacement({
      safeAreaBottom: insets.bottom,
      contentSpacing: SPACING[4],
-@@ -184,10 +204,13 @@ export function ComposerDock({
+@@ -221,10 +237,13 @@ export function ComposerDock({
+             </ScrollView>
              <ComposerViewportContent
-               style={fullscreen ? dockStyles.surface : dockStyles.centeredComposer}
-               fullscreen={fullscreen}
+               style={fullscreen ? dockStyles.fullscreenSurface : dockStyles.centeredComposer}
 +              chrome={chrome}
              >
 -              <View style={fullscreen ? fullscreenSurface : dockStyles.centeredComposerSurface}>
@@ -1170,35 +1165,24 @@ index ab26fe5..1990684 100644
              </ComposerViewportContent>
            </ComposerViewportContent>
          </KeyboardTranslateView>
-@@ -218,16 +241,19 @@ export function ComposerDock({
-         <ComposerViewportContent
-           style={fullscreen ? dockStyles.fullscreenSlot : dockStyles.composer}
-           fullscreen={fullscreen}
-+          chrome={chrome}
-         >
--          <View
--            style={
--              fullscreen
--                ? fullscreenSurface
--                : [dockStyles.composer, { paddingBottom: placement.restingPadding }]
--            }
--          >
--            {composer}
--          </View>
-+          <ComposerChromeContext.Provider value={reportChrome}>
-+            <View
-+              style={
-+                fullscreen
-+                  ? fullscreenSurface
-+                  : [dockStyles.composer, { paddingBottom: placement.restingPadding }]
-+              }
-+            >
-+              {composer}
-+            </View>
-+          </ComposerChromeContext.Provider>
-         </ComposerViewportContent>
-       </KeyboardTranslateView>
-       {overlay}
+@@ -266,7 +285,9 @@ export function ComposerDock({
+           <ComposerViewportContent
+             style={fullscreen ? dockStyles.fullscreenSurface : dockStyles.composer}
+             onLayout={conversationReservation.measureSlot}
++            chrome={chrome}
+           >
++            <ComposerChromeContext.Provider value={reportChrome}>
+             <View
+               style={
+                 fullscreen
+@@ -276,6 +297,7 @@ export function ComposerDock({
+             >
+               {composer}
+             </View>
++            </ComposerChromeContext.Provider>
+           </ComposerViewportContent>
+         </KeyboardTranslateView>
+       </View>
 diff --git a/packages/app/src/composer/dock/index.tsx b/packages/app/src/composer/dock/index.tsx
 index 0456cd6..c1b645b 100644
 --- a/packages/app/src/composer/dock/index.tsx
@@ -1257,10 +1241,10 @@ index 0456cd6..c1b645b 100644
        {overlay}
      </View>
 diff --git a/packages/app/src/composer/dock/internal/capacity.test.ts b/packages/app/src/composer/dock/internal/capacity.test.ts
-index 973c7f2..4685458 100644
+index a42a0df..fa692bf 100644
 --- a/packages/app/src/composer/dock/internal/capacity.test.ts
 +++ b/packages/app/src/composer/dock/internal/capacity.test.ts
-@@ -223,3 +223,43 @@ describe("composer viewport", () => {
+@@ -207,3 +207,43 @@ describe("composer viewport", () => {
      ).toBe(95);
    });
  });
@@ -1305,13 +1289,17 @@ index 973c7f2..4685458 100644
 +  });
 +});
 diff --git a/packages/app/src/composer/dock/internal/capacity.ts b/packages/app/src/composer/dock/internal/capacity.ts
-index d9be8b9..6ddd43c 100644
+index a7b3dfd..ee00fdb 100644
 --- a/packages/app/src/composer/dock/internal/capacity.ts
 +++ b/packages/app/src/composer/dock/internal/capacity.ts
-@@ -95,6 +95,13 @@ export function resolveInlineComposerCapacity(
- export interface ComposerSlotLayout {
-   compact: boolean;
-   fullscreen: boolean;
+@@ -88,3 +88,28 @@ export function resolveInlineComposerCapacity(
+   if (capacity === undefined) return undefined;
+   return compact ? capacity * 0.6 : capacity;
+ }
++
++export interface ComposerSlotLayout {
++  compact: boolean;
++  fullscreen: boolean;
 +  /**
 +   * Height of everything the composer shows above its editing area — the
 +   * attachment tray, the import pill. The compact cap budgets the editing area,
@@ -1319,18 +1307,20 @@ index d9be8b9..6ddd43c 100644
 +   * text one line high and painted its overflow over the toolbar.
 +   */
 +  chrome?: number;
- }
- 
- /** The bound on the composer slot: inline capacity, or the whole viewport in fullscreen. */
-@@ -105,5 +112,7 @@ export function resolveComposerSlotCapacity(
-   "worklet";
-   if (sizing === undefined) return undefined;
-   if (layout.fullscreen) return sizing.viewportHeight;
--  return resolveInlineComposerCapacity(sizing.capacity, layout.compact);
++}
++
++/** The bound on the composer slot: inline capacity, or the whole viewport in fullscreen. */
++export function resolveComposerSlotCapacity(
++  sizing: ComposerCapacity | undefined,
++  layout: ComposerSlotLayout,
++): number | undefined {
++  "worklet";
++  if (sizing === undefined) return undefined;
++  if (layout.fullscreen) return sizing.viewportHeight;
 +  const editing = resolveInlineComposerCapacity(sizing.capacity, layout.compact);
 +  if (editing === undefined) return undefined;
 +  return editing + Math.max(0, layout.chrome ?? 0);
- }
++}
 diff --git a/packages/app/src/composer/dock/internal/chrome.test.ts b/packages/app/src/composer/dock/internal/chrome.test.ts
 new file mode 100644
 index 0000000..a0de3d8
@@ -1410,7 +1400,7 @@ index 0000000..cd3cc03
 +  return total;
 +}
 diff --git a/packages/app/src/composer/draft/workspace-tab.tsx b/packages/app/src/composer/draft/workspace-tab.tsx
-index 1b070eb..cb8f6bf 100644
+index 223285a..64d13c3 100644
 --- a/packages/app/src/composer/draft/workspace-tab.tsx
 +++ b/packages/app/src/composer/draft/workspace-tab.tsx
 @@ -10,6 +10,7 @@ import invariant from "tiny-invariant";
@@ -1421,7 +1411,7 @@ index 1b070eb..cb8f6bf 100644
  import { COMPOSER_PILL_CLEARANCE } from "@/composer/pill-styles";
  import { composerWorkspaceAttachment } from "@/composer/attachments/workspace";
  import { useAgentInputDraft } from "@/composer/draft/input-draft";
-@@ -526,6 +527,26 @@ export function WorkspaceDraftComposer({
+@@ -554,6 +555,26 @@ export function WorkspaceDraftComposer({
      focusInputRef.current?.();
    }, []);
    const importPillPress = resolveImportPillPress(onOpenImportSheet, isSubmitting);
@@ -1448,7 +1438,7 @@ index 1b070eb..cb8f6bf 100644
    const composerAgentControls = useMemo(
      () => ({
        ...composerState.agentControls,
-@@ -537,7 +558,11 @@ export function WorkspaceDraftComposer({
+@@ -565,7 +586,11 @@ export function WorkspaceDraftComposer({
    return (
      <View style={animatedStaticStyles.inputAreaWrapper} onLayout={onInputAreaLayout}>
        {importPillPress && !isComposerFullscreen ? (
@@ -2032,7 +2022,7 @@ index 0000000..213410e
 +  );
 +}
 diff --git a/packages/app/src/composer/index.tsx b/packages/app/src/composer/index.tsx
-index 5a495cd..5d4cad9 100644
+index 9cd636f..393802c 100644
 --- a/packages/app/src/composer/index.tsx
 +++ b/packages/app/src/composer/index.tsx
 @@ -67,6 +67,8 @@ import {
@@ -2088,7 +2078,7 @@ index 5a495cd..5d4cad9 100644
      };
    };
  }
-@@ -1689,10 +1711,10 @@ function ComposerContentImpl({
+@@ -1699,10 +1721,10 @@ function ComposerContentImpl({
          agentIdRef.current,
          text,
          submitAttachments,
@@ -2101,7 +2091,7 @@ index 5a495cd..5d4cad9 100644
    );
  
    useEffect(() => {
-@@ -1756,6 +1778,7 @@ function ComposerContentImpl({
+@@ -1765,6 +1787,7 @@ function ComposerContentImpl({
    const activeSendBehavior = resolveActiveSendBehavior(
      appSettings.sendBehavior,
      hasPendingPermission,
@@ -2109,7 +2099,7 @@ index 5a495cd..5d4cad9 100644
    );
    const hasAgent = agentState.status !== null;
  
-@@ -2219,19 +2242,33 @@ function ComposerContentImpl({
+@@ -2246,19 +2269,33 @@ function ComposerContentImpl({
      ],
    );
  
@@ -2153,7 +2143,7 @@ index 5a495cd..5d4cad9 100644
          </View>
        ) : null,
      [
-@@ -2243,6 +2280,7 @@ function ComposerContentImpl({
+@@ -2270,6 +2307,7 @@ function ComposerContentImpl({
        agentState.totalCostUsd,
        agentState.sessionMetrics,
        controlSizing,
@@ -2161,7 +2151,7 @@ index 5a495cd..5d4cad9 100644
      ],
    );
  
-@@ -2641,6 +2679,7 @@ function ComposerContentImpl({
+@@ -2668,6 +2706,7 @@ function ComposerContentImpl({
                    disabled={isSubmitLoading}
                    leftContent={leftContent}
                    beforeVoiceContent={beforeVoiceContent}
@@ -2169,7 +2159,7 @@ index 5a495cd..5d4cad9 100644
                    voiceModeContent={voiceModeContent}
                    activeActionContent={activeActionContent}
                    voiceServerId={serverId}
-@@ -2765,6 +2804,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2792,6 +2831,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
      alignItems: "center",
      gap: TOOLBAR_CONTROL_GAP,
    },
@@ -2183,7 +2173,7 @@ index 5a495cd..5d4cad9 100644
      ...toolbarSlot(),
      flexShrink: 0,
 diff --git a/packages/app/src/composer/input/input.tsx b/packages/app/src/composer/input/input.tsx
-index fc0dbe8..115a289 100644
+index 95ff710..087b220 100644
 --- a/packages/app/src/composer/input/input.tsx
 +++ b/packages/app/src/composer/input/input.tsx
 @@ -28,7 +28,7 @@ import {
@@ -2236,7 +2226,7 @@ index fc0dbe8..115a289 100644
        voiceModeContent,
        activeActionContent,
        voiceServerId,
-@@ -2278,18 +2284,20 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -2287,18 +2293,20 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
              {!isFullscreen && (
                <View style={styles.rightButtonGroup}>
                  {beforeVoiceContent}
@@ -2269,7 +2259,7 @@ index fc0dbe8..115a289 100644
                  <View style={styles.trailingDisc}>{sendButton}</View>
                </View>
              )}
-@@ -2308,6 +2316,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -2317,6 +2325,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
          t,
          leftContent,
          beforeVoiceContent,
@@ -2277,7 +2267,7 @@ index fc0dbe8..115a289 100644
          mode.showVoice,
          showOverlay,
          dictationStartError,
-@@ -2368,6 +2377,35 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -2377,6 +2386,35 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
          handleRealtimeVoiceStop,
        ],
      );
@@ -2313,7 +2303,7 @@ index fc0dbe8..115a289 100644
      return (
        <View
          ref={rootRef}
-@@ -2395,7 +2433,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -2409,7 +2447,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
            inputWrapperRef={inputWrapperRef}
            inputWrapperStyle={inputWrapperCombinedStyle}
            inputPointerEvents={surfacePresentation.input.pointerEvents}
@@ -2322,7 +2312,7 @@ index fc0dbe8..115a289 100644
            showFullscreenButton={shouldShowFullscreenControl(
              isCompact,
              readOnly,
-@@ -2453,6 +2491,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2472,6 +2510,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
    // editor: it focuses, shows the keyboard, and places the caret. Reserved whether
    // or not the glyph shows, so text never reflows when it appears.
    compactTextInput: { paddingRight: 36 },
@@ -2332,7 +2322,7 @@ index fc0dbe8..115a289 100644
    fullscreenTextSurface: { flex: 1, minHeight: 0 },
    fullscreenTextInput: { flex: 1, height: "100%", textAlignVertical: "top" },
    lineMeasurement: {
-@@ -2468,6 +2509,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2487,6 +2528,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
    textInputScrollWrapper: {
      flexShrink: 1,
      position: "relative",
@@ -2401,7 +2391,7 @@ index 3ab03c8..69a9923 100644
      paddingHorizontal: theme.spacing[3],
      paddingVertical: theme.spacing[1],
 diff --git a/packages/app/src/hooks/use-settings/index.ts b/packages/app/src/hooks/use-settings/index.ts
-index 9113b2e..928fd14 100644
+index 79b9ada..7094d09 100644
 --- a/packages/app/src/hooks/use-settings/index.ts
 +++ b/packages/app/src/hooks/use-settings/index.ts
 @@ -1,6 +1,7 @@
@@ -2413,7 +2403,7 @@ index 9113b2e..928fd14 100644
  import { queryClient as appQueryClient } from "@/data/query-client";
  import type { AppLanguage } from "@/i18n/locales";
  import {
-@@ -175,6 +176,13 @@ export function useAppSettings(): UseAppSettingsReturn {
+@@ -179,6 +180,13 @@ export function useAppSettings(): UseAppSettingsReturn {
    }, [queryClient]);
    const settings = useMemo(() => normalizeAppSettings(data), [data]);
  
@@ -2428,10 +2418,10 @@ index 9113b2e..928fd14 100644
      settings,
      isLoading: isPending,
 diff --git a/packages/app/src/hooks/use-settings/storage.ts b/packages/app/src/hooks/use-settings/storage.ts
-index 11ba437..24fed7a 100644
+index 4a17790..d455e84 100644
 --- a/packages/app/src/hooks/use-settings/storage.ts
 +++ b/packages/app/src/hooks/use-settings/storage.ts
-@@ -108,6 +108,8 @@ export interface AppSettings {
+@@ -113,6 +113,8 @@ export interface AppSettings {
    /** How usage reads and which windows the sidebar summary shows. */
    usage: UsagePreferences;
    autoExpandReasoning: boolean;
@@ -2440,7 +2430,7 @@ index 11ba437..24fed7a 100644
    chatDisplay: ChatDisplay;
    chatOutlineEnabled: boolean;
    vimKeybindings: boolean;
-@@ -166,6 +168,7 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
+@@ -172,6 +174,7 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
    sidebarFooterItems: [],
    usage: DEFAULT_USAGE_PREFERENCES,
    autoExpandReasoning: false,
@@ -2448,7 +2438,7 @@ index 11ba437..24fed7a 100644
    chatDisplay: "collapseTurns",
    chatOutlineEnabled: true,
    vimKeybindings: false,
-@@ -266,6 +269,7 @@ const StoredAppSettingsSchema = z
+@@ -273,6 +276,7 @@ const StoredAppSettingsSchema = z
      sidebarFooterItems: z.array(z.object({ key: z.string(), visible: z.boolean() })).catch([]),
      usage: UsagePreferencesSchema,
      autoExpandReasoning: z.boolean().catch(false),
@@ -2457,10 +2447,10 @@ index 11ba437..24fed7a 100644
      // COMPAT(toolCallDetailLevel): replaced by chatDisplay in v0.13, remove after 2027-04-24.
      toolCallDetailLevel: z
 diff --git a/packages/app/src/i18n/resources/ar.ts b/packages/app/src/i18n/resources/ar.ts
-index 6b16c2f..e615322 100644
+index 561377b..7ef54c1 100644
 --- a/packages/app/src/i18n/resources/ar.ts
 +++ b/packages/app/src/i18n/resources/ar.ts
-@@ -2585,6 +2585,10 @@ export const ar: TranslationResources = {
+@@ -2676,6 +2676,10 @@ export const ar: TranslationResources = {
      },
      general: {
        title: "عام",
@@ -2472,10 +2462,10 @@ index 6b16c2f..e615322 100644
        setup: {
          label: "الإعداد الأولي",
 diff --git a/packages/app/src/i18n/resources/en.ts b/packages/app/src/i18n/resources/en.ts
-index 01f858e..0184709 100644
+index 3cca65a..04f4ee9 100644
 --- a/packages/app/src/i18n/resources/en.ts
 +++ b/packages/app/src/i18n/resources/en.ts
-@@ -2682,6 +2682,10 @@ export const en = {
+@@ -2774,6 +2774,10 @@ export const en = {
      },
      general: {
        title: "General",
@@ -2487,10 +2477,10 @@ index 01f858e..0184709 100644
        setup: {
          label: "First-run setup",
 diff --git a/packages/app/src/i18n/resources/es.ts b/packages/app/src/i18n/resources/es.ts
-index 324788a..b721b74 100644
+index 93ad049..49d8341 100644
 --- a/packages/app/src/i18n/resources/es.ts
 +++ b/packages/app/src/i18n/resources/es.ts
-@@ -2605,6 +2605,10 @@ export const es: TranslationResources = {
+@@ -2698,6 +2698,10 @@ export const es: TranslationResources = {
      },
      general: {
        title: "General",
@@ -2502,10 +2492,10 @@ index 324788a..b721b74 100644
        setup: {
          label: "Configuración inicial",
 diff --git a/packages/app/src/i18n/resources/fr.ts b/packages/app/src/i18n/resources/fr.ts
-index 5f747f6..d8df65a 100644
+index 7145ed9..60ab3d2 100644
 --- a/packages/app/src/i18n/resources/fr.ts
 +++ b/packages/app/src/i18n/resources/fr.ts
-@@ -2604,6 +2604,10 @@ export const fr: TranslationResources = {
+@@ -2698,6 +2698,10 @@ export const fr: TranslationResources = {
      },
      general: {
        title: "Général",
@@ -2517,10 +2507,10 @@ index 5f747f6..d8df65a 100644
        setup: {
          label: "Configuration initiale",
 diff --git a/packages/app/src/i18n/resources/ja.ts b/packages/app/src/i18n/resources/ja.ts
-index a92243a..641ff65 100644
+index 838add1..a9dbd33 100644
 --- a/packages/app/src/i18n/resources/ja.ts
 +++ b/packages/app/src/i18n/resources/ja.ts
-@@ -2574,6 +2574,10 @@ export const ja: TranslationResources = {
+@@ -2666,6 +2666,10 @@ export const ja: TranslationResources = {
      },
      general: {
        title: "一般",
@@ -2532,10 +2522,10 @@ index a92243a..641ff65 100644
        setup: {
          label: "初回セットアップ",
 diff --git a/packages/app/src/i18n/resources/ko.ts b/packages/app/src/i18n/resources/ko.ts
-index 0d55a12..ff22539 100644
+index 26db71b..1f4ce23 100644
 --- a/packages/app/src/i18n/resources/ko.ts
 +++ b/packages/app/src/i18n/resources/ko.ts
-@@ -2561,6 +2561,10 @@ export const ko: TranslationResources = {
+@@ -2652,6 +2652,10 @@ export const ko: TranslationResources = {
      },
      general: {
        title: "일반",
@@ -2547,10 +2537,10 @@ index 0d55a12..ff22539 100644
        setup: {
          label: "초기 설정",
 diff --git a/packages/app/src/i18n/resources/pt-BR.ts b/packages/app/src/i18n/resources/pt-BR.ts
-index 55a89ed..066c100 100644
+index 1cea597..7646048 100644
 --- a/packages/app/src/i18n/resources/pt-BR.ts
 +++ b/packages/app/src/i18n/resources/pt-BR.ts
-@@ -2589,6 +2589,10 @@ export const ptBR: TranslationResources = {
+@@ -2683,6 +2683,10 @@ export const ptBR: TranslationResources = {
      },
      general: {
        title: "Geral",
@@ -2562,10 +2552,10 @@ index 55a89ed..066c100 100644
        setup: {
          label: "Configuração inicial",
 diff --git a/packages/app/src/i18n/resources/ru.ts b/packages/app/src/i18n/resources/ru.ts
-index d0939fa..89537ae 100644
+index 65c6347..ae71ee5 100644
 --- a/packages/app/src/i18n/resources/ru.ts
 +++ b/packages/app/src/i18n/resources/ru.ts
-@@ -2592,6 +2592,10 @@ export const ru: TranslationResources = {
+@@ -2685,6 +2685,10 @@ export const ru: TranslationResources = {
      },
      general: {
        title: "Основные",
@@ -2577,10 +2567,10 @@ index d0939fa..89537ae 100644
        setup: {
          label: "Первоначальная настройка",
 diff --git a/packages/app/src/i18n/resources/zh-CN.ts b/packages/app/src/i18n/resources/zh-CN.ts
-index 8c7e941..56ff40f 100644
+index f9668e1..f4fbede 100644
 --- a/packages/app/src/i18n/resources/zh-CN.ts
 +++ b/packages/app/src/i18n/resources/zh-CN.ts
-@@ -2524,6 +2524,10 @@ export const zhCN: TranslationResources = {
+@@ -2615,6 +2615,10 @@ export const zhCN: TranslationResources = {
      },
      general: {
        title: "通用",
@@ -2592,7 +2582,7 @@ index 8c7e941..56ff40f 100644
        setup: {
          label: "首次设置",
 diff --git a/packages/app/src/screens/settings-screen.tsx b/packages/app/src/screens/settings-screen.tsx
-index d624fa1..955ffe2 100644
+index cb685e3..37b0eb1 100644
 --- a/packages/app/src/screens/settings-screen.tsx
 +++ b/packages/app/src/screens/settings-screen.tsx
 @@ -5,7 +5,7 @@ import { useHardwareKeyboardPresent } from "@/keyboard";
@@ -2614,7 +2604,7 @@ index d624fa1..955ffe2 100644
  import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
  import { SidebarHeaderRow } from "@/components/sidebar/sidebar-header-row";
  import { HostPicker as SharedHostPicker } from "@/components/hosts/host-picker";
-@@ -349,12 +351,39 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
+@@ -348,12 +350,39 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
              </DropdownMenuContent>
            </DropdownMenu>
          </View>
@@ -2655,7 +2645,7 @@ index d624fa1..955ffe2 100644
    const { t } = useTranslation();
    const openOnboarding = useOpenOnboarding();
 diff --git a/packages/app/src/stores/session-store.ts b/packages/app/src/stores/session-store.ts
-index 49c7010..02c85d1 100644
+index e9b7fb8..2fad9bd 100644
 --- a/packages/app/src/stores/session-store.ts
 +++ b/packages/app/src/stores/session-store.ts
 @@ -39,6 +39,8 @@ import type {
@@ -2735,10 +2725,10 @@ index 05e3c9a..b74afc2 100644
      title: snapshot.title ?? null,
      cwd: snapshot.cwd,
 diff --git a/packages/protocol/src/messages.ts b/packages/protocol/src/messages.ts
-index 266c7cb..aeaffa7 100644
+index 248bf10..d069ac1 100644
 --- a/packages/protocol/src/messages.ts
 +++ b/packages/protocol/src/messages.ts
-@@ -473,6 +473,8 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
+@@ -514,6 +514,8 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
      supportsRewindFiles: z.boolean().optional().default(false),
      // COMPAT(rewind): added in v0.1.X, drop when floor >= v0.1.X.
      supportsRewindBoth: z.boolean().optional().default(false),
@@ -2747,7 +2737,7 @@ index 266c7cb..aeaffa7 100644
    })
    .catchall(z.boolean());
  
-@@ -921,6 +923,43 @@ export const AgentBackgroundWorkSummarySchema = z.object({
+@@ -967,6 +969,43 @@ export const AgentBackgroundWorkSummarySchema = z.object({
  
  export type AgentBackgroundWorkSummary = z.infer<typeof AgentBackgroundWorkSummarySchema>;
  
@@ -2791,7 +2781,7 @@ index 266c7cb..aeaffa7 100644
  export const AgentSnapshotPayloadSchema = z.object({
    id: z.string(),
    provider: AgentProviderSchema,
-@@ -950,6 +989,8 @@ export const AgentSnapshotPayloadSchema = z.object({
+@@ -996,6 +1035,8 @@ export const AgentSnapshotPayloadSchema = z.object({
    usageScopeKey: z.string().optional(),
    lastUsage: AgentUsageSchema.optional(),
    sessionMetrics: z.array(AgentMetricSchema).optional(),
@@ -2801,10 +2791,10 @@ index 266c7cb..aeaffa7 100644
    title: z.string().nullable(),
    labels: z.record(z.string(), z.string()).default({}),
 diff --git a/packages/protocol/src/tool-call-display.ts b/packages/protocol/src/tool-call-display.ts
-index db0aa6d..e00c20d 100644
+index f9b8cb8..50daefc 100644
 --- a/packages/protocol/src/tool-call-display.ts
 +++ b/packages/protocol/src/tool-call-display.ts
-@@ -41,6 +41,12 @@ function humanizeToolName(name: string): string {
+@@ -38,6 +38,12 @@ function humanizeToolName(name: string): string {
    if (/[:./]/.test(trimmed) || trimmed.includes("__")) {
      return trimmed;
    }

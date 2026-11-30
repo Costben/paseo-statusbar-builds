@@ -11,17 +11,19 @@ index 4bc21fd..da4038a 100644
  app-example
  
 diff --git a/packages/app/app.config.js b/packages/app/app.config.js
-index 713f343..009107b 100644
+index 600fea5..1f43e91 100644
 --- a/packages/app/app.config.js
 +++ b/packages/app/app.config.js
-@@ -1,11 +1,15 @@
+@@ -1,6 +1,7 @@
  const fs = require("node:fs");
  const path = require("node:path");
  const pkg = require("./package.json");
 +const edgeToEdge = require("react-native-edge-to-edge/expo").default;
  const withAndroidAsyncStorageSize = require("./plugins/with-android-async-storage-size");
+ const withAndroidIgnoreBoldText = require("./plugins/with-android-ignore-bold-text");
  const withAndroidOptionalCamera = require("./plugins/with-android-optional-camera");
- const withAndroidProfileable = require("./plugins/with-android-profileable");
+@@ -8,6 +9,9 @@ const withAndroidProfileable = require("./plugins/with-android-profileable");
+ const withAndroidSplashWindowBackground = require("./plugins/with-android-splash-window-background");
  const withFdroidAutolinking = require("./plugins/with-fdroid-autolinking");
  const withPasteInput = require("./plugins/with-paste-input");
 +const withAndroidRotationDelay = require("./plugins/with-android-rotation-delay");
@@ -30,7 +32,7 @@ index 713f343..009107b 100644
  const withAndroidScroll = require("./modules/paseo-scroll/app.plugin");
  const withAndroidDisplayMetrics = require("./modules/paseo-display-metrics/app.plugin");
  const { getNativeReleaseVersion } = require("./native-release-version");
-@@ -143,11 +147,20 @@ export default {
+@@ -145,12 +149,21 @@ export default {
        searchPaths: ["../../node_modules", "./node_modules"],
      },
      plugins: [
@@ -46,6 +48,7 @@ index 713f343..009107b 100644
 +      withAndroidProcessGuard,
        withAndroidScroll,
        withAndroidDisplayMetrics,
+       withAndroidIgnoreBoldText,
 +      withAndroidRotationDelay,
 +      withAndroidMultidisplayManifest,
        [withAndroidAsyncStorageSize, 64],
@@ -739,10 +742,10 @@ index 0000000..ed1765b
 +  }
 +}
 diff --git a/packages/app/src/app/_layout.tsx b/packages/app/src/app/_layout.tsx
-index 4a4ebc9..6c2bcd5 100644
+index cc9dbc5..601ec7d 100644
 --- a/packages/app/src/app/_layout.tsx
 +++ b/packages/app/src/app/_layout.tsx
-@@ -31,6 +31,7 @@ import {
+@@ -32,6 +32,7 @@ import {
    useSyncExternalStore,
  } from "react";
  import { AppState, useWindowDimensions, View } from "react-native";
@@ -750,10 +753,10 @@ index 4a4ebc9..6c2bcd5 100644
  import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
  import { KeyboardProvider } from "react-native-keyboard-controller";
  import { StyleSheet, useUnistyles } from "react-native-unistyles";
-@@ -1027,6 +1028,7 @@ function RootProviders({ children }: { children: ReactNode }) {
- function RootAppTree() {
-   return (
-     <GestureHandlerRootView style={flexStyle}>
+@@ -1023,6 +1024,7 @@ function RootAppTree() {
+       onTouchStart={reportNativeUserActivity}
+       onTouchEnd={reportNativeUserActivity}
+     >
 +      <SystemBars style="auto" />
        <View style={layoutStyles.surfaceFill}>
          <LucideProvider strokeWidth={ICON_STROKE_WIDTH}>
@@ -1710,10 +1713,10 @@ index a91ba41..3021282 100644
  
  describe("QuestionFormCard explicit navigation", () => {
 diff --git a/packages/app/src/composer/agent-controls/model-sheet.tsx b/packages/app/src/composer/agent-controls/model-sheet.tsx
-index 8d00ca9..ab97c4d 100644
+index 9704170..8aa641d 100644
 --- a/packages/app/src/composer/agent-controls/model-sheet.tsx
 +++ b/packages/app/src/composer/agent-controls/model-sheet.tsx
-@@ -639,7 +639,8 @@ const styles = StyleSheet.create((theme) => ({
+@@ -635,7 +635,8 @@ const styles = StyleSheet.create((theme) => ({
      flexShrink: 0,
    },
    triggerThinking: {
@@ -1920,15 +1923,15 @@ index 0000000..0236d88
 +  );
 +}
 diff --git a/packages/app/src/composer/dock/index.native.tsx b/packages/app/src/composer/dock/index.native.tsx
-index ab26fe5..1990684 100644
+index 01b2304..dcf2a0c 100644
 --- a/packages/app/src/composer/dock/index.native.tsx
 +++ b/packages/app/src/composer/dock/index.native.tsx
 @@ -7,7 +7,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
  import { HEADER_INNER_HEIGHT } from "@/constants/layout";
  import { resolveContentMaxWidth, useAppSettings } from "@/hooks/use-settings";
  import { KeyboardTranslateView } from "@/keyboard/shift";
--import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
-+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
++import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
  import { View, type LayoutChangeEvent, type ViewProps, StyleSheet } from "react-native";
  import { StyleSheet as ThemedStyleSheet } from "react-native-unistyles";
  import Animated, {
@@ -1940,46 +1943,38 @@ index ab26fe5..1990684 100644
  import { SPACING } from "@/styles/theme";
  
  const ViewportSizing = createContext<SharedValue<ComposerCapacity | undefined> | null>(null);
-@@ -76,20 +77,28 @@ function ComposerViewport({
+@@ -82,18 +83,22 @@ function ComposerViewport({
    );
  }
  
 -/** Bound the complete composer (including its controls), not just the text input. */
+-function ComposerViewportContent({ style, ...props }: ViewProps) {
 +/** Bound the complete composer (including its controls and the chrome above it), not just the text input. */
- function ComposerViewportContent({
-   style,
-   fullscreen = false,
-+  chrome,
-   ...props
--}: ViewProps & { fullscreen?: boolean }) {
-+}: ViewProps & { fullscreen?: boolean; chrome?: SharedValue<number> }) {
++function ComposerViewportContent({ style, chrome, ...props }: ViewProps & { chrome?: SharedValue<number> }) {
    const compact = useIsCompactFormFactor();
    const sizing = useContext(ViewportSizing);
    if (!sizing) throw new Error("ComposerViewportContent requires ComposerViewport");
--  const constraint = useAnimatedStyle(() => ({
+   const constraint = useAnimatedStyle(() => ({
 -    // Only viewport changes and keyboard start/end events trigger layout. Motion
 -    // stays in KeyboardTranslateView and never changes this constraint per frame.
--    maxHeight: resolveComposerSlotCapacity(sizing.value, { compact, fullscreen }),
--  }));
-+  const constraint = useAnimatedStyle(() => {
 +    // Only viewport changes, keyboard start/end events, and a chrome report trigger
 +    // layout. Motion stays in KeyboardTranslateView and never changes this per frame.
-+    const chromeHeight = chrome ? chrome.value : 0;
-+    return {
-+      maxHeight: resolveComposerSlotCapacity(sizing.value, {
-+        compact,
-+        fullscreen,
-+        chrome: chromeHeight,
-+      }),
-+    };
-+  });
+     // Fullscreen styles override it with a static minHeight instead of feeding the mode
+     // in here: Reanimated applies a dependency change frames after the React commit,
+     // so the fullscreen slot would paint clamped to the inline cap first.
+-    maxHeight: resolveInlineComposerCapacity(sizing.value?.capacity, compact),
++    maxHeight: resolveComposerSlotCapacity(sizing.value, {
++      compact,
++      fullscreen: false,
++      chrome: chrome ? chrome.value : 0,
++    }),
+   }));
  
    return (
-     <Animated.View testID="composer-viewport-content" {...props} style={[style, constraint]} />
-@@ -134,6 +143,17 @@ export function ComposerDock({
+@@ -171,6 +176,17 @@ export function ComposerDock({
    const insets = useSafeAreaInsets();
    const contentMaxWidth = resolveContentMaxWidth(useAppSettings().settings);
-   const centeredClearance = useCenteredClearance(insets.bottom);
+   const centeredClearance = useCenteredClearance(insets.bottom, fullscreen);
 +  // Chrome the composer reports above its editing area. The compact cap budgets the
 +  // text, so the tray and the import pill add to it rather than squeeze it.
 +  const chrome = useSharedValue(0);
@@ -1994,10 +1989,10 @@ index ab26fe5..1990684 100644
    const placement = resolveComposerBottomPlacement({
      safeAreaBottom: insets.bottom,
      contentSpacing: SPACING[4],
-@@ -184,10 +204,13 @@ export function ComposerDock({
+@@ -221,10 +237,13 @@ export function ComposerDock({
+             </ScrollView>
              <ComposerViewportContent
-               style={fullscreen ? dockStyles.surface : dockStyles.centeredComposer}
-               fullscreen={fullscreen}
+               style={fullscreen ? dockStyles.fullscreenSurface : dockStyles.centeredComposer}
 +              chrome={chrome}
              >
 -              <View style={fullscreen ? fullscreenSurface : dockStyles.centeredComposerSurface}>
@@ -2011,35 +2006,24 @@ index ab26fe5..1990684 100644
              </ComposerViewportContent>
            </ComposerViewportContent>
          </KeyboardTranslateView>
-@@ -218,16 +241,19 @@ export function ComposerDock({
-         <ComposerViewportContent
-           style={fullscreen ? dockStyles.fullscreenSlot : dockStyles.composer}
-           fullscreen={fullscreen}
-+          chrome={chrome}
-         >
--          <View
--            style={
--              fullscreen
--                ? fullscreenSurface
--                : [dockStyles.composer, { paddingBottom: placement.restingPadding }]
--            }
--          >
--            {composer}
--          </View>
-+          <ComposerChromeContext.Provider value={reportChrome}>
-+            <View
-+              style={
-+                fullscreen
-+                  ? fullscreenSurface
-+                  : [dockStyles.composer, { paddingBottom: placement.restingPadding }]
-+              }
-+            >
-+              {composer}
-+            </View>
-+          </ComposerChromeContext.Provider>
-         </ComposerViewportContent>
-       </KeyboardTranslateView>
-       {overlay}
+@@ -266,7 +285,9 @@ export function ComposerDock({
+           <ComposerViewportContent
+             style={fullscreen ? dockStyles.fullscreenSurface : dockStyles.composer}
+             onLayout={conversationReservation.measureSlot}
++            chrome={chrome}
+           >
++            <ComposerChromeContext.Provider value={reportChrome}>
+             <View
+               style={
+                 fullscreen
+@@ -276,6 +297,7 @@ export function ComposerDock({
+             >
+               {composer}
+             </View>
++            </ComposerChromeContext.Provider>
+           </ComposerViewportContent>
+         </KeyboardTranslateView>
+       </View>
 diff --git a/packages/app/src/composer/dock/index.tsx b/packages/app/src/composer/dock/index.tsx
 index 0456cd6..c1b645b 100644
 --- a/packages/app/src/composer/dock/index.tsx
@@ -2098,10 +2082,10 @@ index 0456cd6..c1b645b 100644
        {overlay}
      </View>
 diff --git a/packages/app/src/composer/dock/internal/capacity.test.ts b/packages/app/src/composer/dock/internal/capacity.test.ts
-index 973c7f2..4685458 100644
+index a42a0df..fa692bf 100644
 --- a/packages/app/src/composer/dock/internal/capacity.test.ts
 +++ b/packages/app/src/composer/dock/internal/capacity.test.ts
-@@ -223,3 +223,43 @@ describe("composer viewport", () => {
+@@ -207,3 +207,43 @@ describe("composer viewport", () => {
      ).toBe(95);
    });
  });
@@ -2146,13 +2130,17 @@ index 973c7f2..4685458 100644
 +  });
 +});
 diff --git a/packages/app/src/composer/dock/internal/capacity.ts b/packages/app/src/composer/dock/internal/capacity.ts
-index d9be8b9..6ddd43c 100644
+index a7b3dfd..ee00fdb 100644
 --- a/packages/app/src/composer/dock/internal/capacity.ts
 +++ b/packages/app/src/composer/dock/internal/capacity.ts
-@@ -95,6 +95,13 @@ export function resolveInlineComposerCapacity(
- export interface ComposerSlotLayout {
-   compact: boolean;
-   fullscreen: boolean;
+@@ -88,3 +88,28 @@ export function resolveInlineComposerCapacity(
+   if (capacity === undefined) return undefined;
+   return compact ? capacity * 0.6 : capacity;
+ }
++
++export interface ComposerSlotLayout {
++  compact: boolean;
++  fullscreen: boolean;
 +  /**
 +   * Height of everything the composer shows above its editing area — the
 +   * attachment tray, the import pill. The compact cap budgets the editing area,
@@ -2160,18 +2148,20 @@ index d9be8b9..6ddd43c 100644
 +   * text one line high and painted its overflow over the toolbar.
 +   */
 +  chrome?: number;
- }
- 
- /** The bound on the composer slot: inline capacity, or the whole viewport in fullscreen. */
-@@ -105,5 +112,7 @@ export function resolveComposerSlotCapacity(
-   "worklet";
-   if (sizing === undefined) return undefined;
-   if (layout.fullscreen) return sizing.viewportHeight;
--  return resolveInlineComposerCapacity(sizing.capacity, layout.compact);
++}
++
++/** The bound on the composer slot: inline capacity, or the whole viewport in fullscreen. */
++export function resolveComposerSlotCapacity(
++  sizing: ComposerCapacity | undefined,
++  layout: ComposerSlotLayout,
++): number | undefined {
++  "worklet";
++  if (sizing === undefined) return undefined;
++  if (layout.fullscreen) return sizing.viewportHeight;
 +  const editing = resolveInlineComposerCapacity(sizing.capacity, layout.compact);
 +  if (editing === undefined) return undefined;
 +  return editing + Math.max(0, layout.chrome ?? 0);
- }
++}
 diff --git a/packages/app/src/composer/dock/internal/chrome.test.ts b/packages/app/src/composer/dock/internal/chrome.test.ts
 new file mode 100644
 index 0000000..a0de3d8
@@ -2251,7 +2241,7 @@ index 0000000..cd3cc03
 +  return total;
 +}
 diff --git a/packages/app/src/composer/draft/workspace-tab.tsx b/packages/app/src/composer/draft/workspace-tab.tsx
-index bffe241..48c3917 100644
+index 223285a..64d13c3 100644
 --- a/packages/app/src/composer/draft/workspace-tab.tsx
 +++ b/packages/app/src/composer/draft/workspace-tab.tsx
 @@ -10,6 +10,7 @@ import invariant from "tiny-invariant";
@@ -3047,7 +3037,7 @@ index 0000000..213410e
 +  );
 +}
 diff --git a/packages/app/src/composer/index.tsx b/packages/app/src/composer/index.tsx
-index 3ad58a0..217cb75 100644
+index 9cd636f..57081bf 100644
 --- a/packages/app/src/composer/index.tsx
 +++ b/packages/app/src/composer/index.tsx
 @@ -67,6 +67,11 @@ import {
@@ -3121,7 +3111,7 @@ index 3ad58a0..217cb75 100644
      };
    };
  }
-@@ -1698,10 +1739,10 @@ function ComposerContentImpl({
+@@ -1699,10 +1740,10 @@ function ComposerContentImpl({
          agentIdRef.current,
          text,
          submitAttachments,
@@ -3142,7 +3132,7 @@ index 3ad58a0..217cb75 100644
    );
    const hasAgent = agentState.status !== null;
  
-@@ -2229,19 +2271,99 @@ function ComposerContentImpl({
+@@ -2246,19 +2288,99 @@ function ComposerContentImpl({
      ],
    );
  
@@ -3252,7 +3242,7 @@ index 3ad58a0..217cb75 100644
          </View>
        ) : null,
      [
-@@ -2253,6 +2375,8 @@ function ComposerContentImpl({
+@@ -2270,6 +2392,8 @@ function ComposerContentImpl({
        agentState.totalCostUsd,
        agentState.sessionMetrics,
        controlSizing,
@@ -3261,7 +3251,7 @@ index 3ad58a0..217cb75 100644
      ],
    );
  
-@@ -2651,6 +2775,7 @@ function ComposerContentImpl({
+@@ -2668,6 +2792,7 @@ function ComposerContentImpl({
                    disabled={isSubmitLoading}
                    leftContent={leftContent}
                    beforeVoiceContent={beforeVoiceContent}
@@ -3269,7 +3259,7 @@ index 3ad58a0..217cb75 100644
                    voiceModeContent={voiceModeContent}
                    activeActionContent={activeActionContent}
                    voiceServerId={serverId}
-@@ -2775,6 +2900,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2792,6 +2917,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
      alignItems: "center",
      gap: TOOLBAR_CONTROL_GAP,
    },
@@ -3283,7 +3273,7 @@ index 3ad58a0..217cb75 100644
      ...toolbarSlot(),
      flexShrink: 0,
 diff --git a/packages/app/src/composer/input/input.tsx b/packages/app/src/composer/input/input.tsx
-index fc0dbe8..115a289 100644
+index 95ff710..087b220 100644
 --- a/packages/app/src/composer/input/input.tsx
 +++ b/packages/app/src/composer/input/input.tsx
 @@ -28,7 +28,7 @@ import {
@@ -3336,7 +3326,7 @@ index fc0dbe8..115a289 100644
        voiceModeContent,
        activeActionContent,
        voiceServerId,
-@@ -2278,18 +2284,20 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -2287,18 +2293,20 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
              {!isFullscreen && (
                <View style={styles.rightButtonGroup}>
                  {beforeVoiceContent}
@@ -3369,7 +3359,7 @@ index fc0dbe8..115a289 100644
                  <View style={styles.trailingDisc}>{sendButton}</View>
                </View>
              )}
-@@ -2308,6 +2316,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -2317,6 +2325,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
          t,
          leftContent,
          beforeVoiceContent,
@@ -3377,7 +3367,7 @@ index fc0dbe8..115a289 100644
          mode.showVoice,
          showOverlay,
          dictationStartError,
-@@ -2368,6 +2377,35 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -2377,6 +2386,35 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
          handleRealtimeVoiceStop,
        ],
      );
@@ -3413,7 +3403,7 @@ index fc0dbe8..115a289 100644
      return (
        <View
          ref={rootRef}
-@@ -2395,7 +2433,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -2409,7 +2447,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
            inputWrapperRef={inputWrapperRef}
            inputWrapperStyle={inputWrapperCombinedStyle}
            inputPointerEvents={surfacePresentation.input.pointerEvents}
@@ -3422,7 +3412,7 @@ index fc0dbe8..115a289 100644
            showFullscreenButton={shouldShowFullscreenControl(
              isCompact,
              readOnly,
-@@ -2453,6 +2491,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2472,6 +2510,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
    // editor: it focuses, shows the keyboard, and places the caret. Reserved whether
    // or not the glyph shows, so text never reflows when it appears.
    compactTextInput: { paddingRight: 36 },
@@ -3432,7 +3422,7 @@ index fc0dbe8..115a289 100644
    fullscreenTextSurface: { flex: 1, minHeight: 0 },
    fullscreenTextInput: { flex: 1, height: "100%", textAlignVertical: "top" },
    lineMeasurement: {
-@@ -2468,6 +2509,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2487,6 +2528,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
    textInputScrollWrapper: {
      flexShrink: 1,
      position: "relative",
@@ -3631,10 +3621,10 @@ index 4a17790..d455e84 100644
      // COMPAT(toolCallDetailLevel): replaced by chatDisplay in v0.13, remove after 2027-04-24.
      toolCallDetailLevel: z
 diff --git a/packages/app/src/i18n/resources/ar.ts b/packages/app/src/i18n/resources/ar.ts
-index 6d2b6e8..add5b47 100644
+index 561377b..43af3d8 100644
 --- a/packages/app/src/i18n/resources/ar.ts
 +++ b/packages/app/src/i18n/resources/ar.ts
-@@ -2290,6 +2290,25 @@ export const ar: TranslationResources = {
+@@ -2318,6 +2318,25 @@ export const ar: TranslationResources = {
      sessionCost: "تكلفة الجلسة{{cost}}",
      accessibility: "تم استخدام نافذة السياق{{percentage}}%",
    },
@@ -3660,7 +3650,7 @@ index 6d2b6e8..add5b47 100644
    review: {
      feedback: {
        send: "إرسال الملاحظات ({{count}})",
-@@ -2648,6 +2667,10 @@ export const ar: TranslationResources = {
+@@ -2676,6 +2695,10 @@ export const ar: TranslationResources = {
      },
      general: {
        title: "عام",
@@ -3672,10 +3662,10 @@ index 6d2b6e8..add5b47 100644
        setup: {
          label: "الإعداد الأولي",
 diff --git a/packages/app/src/i18n/resources/en.ts b/packages/app/src/i18n/resources/en.ts
-index 4e564eb..a1de966 100644
+index 3cca65a..16784f2 100644
 --- a/packages/app/src/i18n/resources/en.ts
 +++ b/packages/app/src/i18n/resources/en.ts
-@@ -2320,6 +2320,25 @@ export const en = {
+@@ -2348,6 +2348,25 @@ export const en = {
      sessionCost: "Session cost {{cost}}",
      accessibility: "Context window {{percentage}}% used",
    },
@@ -3701,7 +3691,7 @@ index 4e564eb..a1de966 100644
    review: {
      feedback: {
        send: "Send feedback ({{count}})",
-@@ -2746,6 +2765,10 @@ export const en = {
+@@ -2774,6 +2793,10 @@ export const en = {
      },
      general: {
        title: "General",
@@ -3713,10 +3703,10 @@ index 4e564eb..a1de966 100644
        setup: {
          label: "First-run setup",
 diff --git a/packages/app/src/i18n/resources/es.ts b/packages/app/src/i18n/resources/es.ts
-index 30f918c..9ae1155 100644
+index 93ad049..00c91fa 100644
 --- a/packages/app/src/i18n/resources/es.ts
 +++ b/packages/app/src/i18n/resources/es.ts
-@@ -2346,6 +2346,25 @@ export const es: TranslationResources = {
+@@ -2374,6 +2374,25 @@ export const es: TranslationResources = {
      sessionCost: "Costo de la sesión{{cost}}",
      accessibility: "Ventana de contexto{{percentage}}% utilizada",
    },
@@ -3742,7 +3732,7 @@ index 30f918c..9ae1155 100644
    review: {
      feedback: {
        send: "Enviar comentarios ({{count}})",
-@@ -2670,6 +2689,10 @@ export const es: TranslationResources = {
+@@ -2698,6 +2717,10 @@ export const es: TranslationResources = {
      },
      general: {
        title: "General",
@@ -3754,10 +3744,10 @@ index 30f918c..9ae1155 100644
        setup: {
          label: "Configuración inicial",
 diff --git a/packages/app/src/i18n/resources/fr.ts b/packages/app/src/i18n/resources/fr.ts
-index 7758645..950a60f 100644
+index 7145ed9..222a061 100644
 --- a/packages/app/src/i18n/resources/fr.ts
 +++ b/packages/app/src/i18n/resources/fr.ts
-@@ -2344,6 +2344,25 @@ export const fr: TranslationResources = {
+@@ -2372,6 +2372,25 @@ export const fr: TranslationResources = {
      sessionCost: "Coût de la session : {{cost}}",
      accessibility: "Fenêtre de contexte : {{percentage}} % utilisés",
    },
@@ -3783,7 +3773,7 @@ index 7758645..950a60f 100644
    review: {
      feedback: {
        send: "Envoyer les commentaires ({{count}})",
-@@ -2670,6 +2689,10 @@ export const fr: TranslationResources = {
+@@ -2698,6 +2717,10 @@ export const fr: TranslationResources = {
      },
      general: {
        title: "Général",
@@ -3795,10 +3785,10 @@ index 7758645..950a60f 100644
        setup: {
          label: "Configuration initiale",
 diff --git a/packages/app/src/i18n/resources/ja.ts b/packages/app/src/i18n/resources/ja.ts
-index 5ce0fdc..bdaa560 100644
+index 838add1..b266b30 100644
 --- a/packages/app/src/i18n/resources/ja.ts
 +++ b/packages/app/src/i18n/resources/ja.ts
-@@ -2314,6 +2314,25 @@ export const ja: TranslationResources = {
+@@ -2342,6 +2342,25 @@ export const ja: TranslationResources = {
      sessionCost: "セッションコスト: {{cost}}",
      accessibility: "コンテキストウィンドウ{{percentage}}%使用",
    },
@@ -3824,7 +3814,7 @@ index 5ce0fdc..bdaa560 100644
    review: {
      feedback: {
        send: "フィードバックを送信 ({{count}})",
-@@ -2638,6 +2657,10 @@ export const ja: TranslationResources = {
+@@ -2666,6 +2685,10 @@ export const ja: TranslationResources = {
      },
      general: {
        title: "一般",
@@ -3836,10 +3826,10 @@ index 5ce0fdc..bdaa560 100644
        setup: {
          label: "初回セットアップ",
 diff --git a/packages/app/src/i18n/resources/ko.ts b/packages/app/src/i18n/resources/ko.ts
-index c2efa7e..f126840 100644
+index 26db71b..8ae73ba 100644
 --- a/packages/app/src/i18n/resources/ko.ts
 +++ b/packages/app/src/i18n/resources/ko.ts
-@@ -2302,6 +2302,25 @@ export const ko: TranslationResources = {
+@@ -2330,6 +2330,25 @@ export const ko: TranslationResources = {
      sessionCost: "세션 비용 {{cost}}",
      accessibility: "컨텍스트 윈도우 {{percentage}}% 사용됨",
    },
@@ -3865,7 +3855,7 @@ index c2efa7e..f126840 100644
    review: {
      feedback: {
        send: "피드백 보내기 ({{count}})",
-@@ -2624,6 +2643,10 @@ export const ko: TranslationResources = {
+@@ -2652,6 +2671,10 @@ export const ko: TranslationResources = {
      },
      general: {
        title: "일반",
@@ -3877,10 +3867,10 @@ index c2efa7e..f126840 100644
        setup: {
          label: "초기 설정",
 diff --git a/packages/app/src/i18n/resources/pt-BR.ts b/packages/app/src/i18n/resources/pt-BR.ts
-index 957ab31..ddcab15 100644
+index 1cea597..a581e01 100644
 --- a/packages/app/src/i18n/resources/pt-BR.ts
 +++ b/packages/app/src/i18n/resources/pt-BR.ts
-@@ -2330,6 +2330,25 @@ export const ptBR: TranslationResources = {
+@@ -2358,6 +2358,25 @@ export const ptBR: TranslationResources = {
      sessionCost: "Custo da sessão {{cost}}",
      accessibility: "Janela de contexto {{percentage}}% usada",
    },
@@ -3906,7 +3896,7 @@ index 957ab31..ddcab15 100644
    review: {
      feedback: {
        send: "Enviar comentários ({{count}})",
-@@ -2655,6 +2674,10 @@ export const ptBR: TranslationResources = {
+@@ -2683,6 +2702,10 @@ export const ptBR: TranslationResources = {
      },
      general: {
        title: "Geral",
@@ -3918,10 +3908,10 @@ index 957ab31..ddcab15 100644
        setup: {
          label: "Configuração inicial",
 diff --git a/packages/app/src/i18n/resources/ru.ts b/packages/app/src/i18n/resources/ru.ts
-index c3b35fa..9c26e90 100644
+index 65c6347..bd4d281 100644
 --- a/packages/app/src/i18n/resources/ru.ts
 +++ b/packages/app/src/i18n/resources/ru.ts
-@@ -2331,6 +2331,25 @@ export const ru: TranslationResources = {
+@@ -2359,6 +2359,25 @@ export const ru: TranslationResources = {
      sessionCost: "Стоимость сессии: {{cost}}",
      accessibility: "Использовано {{percentage}}% контекстного окна",
    },
@@ -3947,7 +3937,7 @@ index c3b35fa..9c26e90 100644
    review: {
      feedback: {
        send: "Отправить отзыв ({{count}})",
-@@ -2657,6 +2676,10 @@ export const ru: TranslationResources = {
+@@ -2685,6 +2704,10 @@ export const ru: TranslationResources = {
      },
      general: {
        title: "Основные",
@@ -3959,10 +3949,10 @@ index c3b35fa..9c26e90 100644
        setup: {
          label: "Первоначальная настройка",
 diff --git a/packages/app/src/i18n/resources/zh-CN.ts b/packages/app/src/i18n/resources/zh-CN.ts
-index 458ff50..a755dd6 100644
+index f9668e1..487e603 100644
 --- a/packages/app/src/i18n/resources/zh-CN.ts
 +++ b/packages/app/src/i18n/resources/zh-CN.ts
-@@ -2267,6 +2267,25 @@ export const zhCN: TranslationResources = {
+@@ -2295,6 +2295,25 @@ export const zhCN: TranslationResources = {
      sessionCost: "会话费用 {{cost}}",
      accessibility: "上下文窗口已使用 {{percentage}}%",
    },
@@ -3988,7 +3978,7 @@ index 458ff50..a755dd6 100644
    review: {
      feedback: {
        send: "发送反馈 ({{count}})",
-@@ -2587,6 +2606,10 @@ export const zhCN: TranslationResources = {
+@@ -2615,6 +2634,10 @@ export const zhCN: TranslationResources = {
      },
      general: {
        title: "通用",
@@ -4099,7 +4089,7 @@ index cb685e3..37b0eb1 100644
    const { t } = useTranslation();
    const openOnboarding = useOpenOnboarding();
 diff --git a/packages/app/src/stores/session-store.ts b/packages/app/src/stores/session-store.ts
-index 49c7010..02c85d1 100644
+index e9b7fb8..2fad9bd 100644
 --- a/packages/app/src/stores/session-store.ts
 +++ b/packages/app/src/stores/session-store.ts
 @@ -39,6 +39,8 @@ import type {
@@ -4255,11 +4245,11 @@ index 05e3c9a..b74afc2 100644
      lastError: snapshot.lastError ?? null,
      title: snapshot.title ?? null,
      cwd: snapshot.cwd,
-diff --git a/packages/client/src/daemon-client.ts b/packages/client/src/daemon-client.ts
-index 4fac27d..14a7ca0 100644
---- a/packages/client/src/daemon-client.ts
-+++ b/packages/client/src/daemon-client.ts
-@@ -789,6 +789,10 @@ export type ProviderSubagentListPayload = Extract<
+diff --git a/packages/client/src/daemon-client-core.ts b/packages/client/src/daemon-client-core.ts
+index efa5fe8..1d62c2c 100644
+--- a/packages/client/src/daemon-client-core.ts
++++ b/packages/client/src/daemon-client-core.ts
+@@ -801,6 +801,10 @@ export type ProviderSubagentListPayload = Extract<
    SessionOutboundMessage,
    { type: "agent.provider_subagents.list.response" }
  >["payload"];
@@ -4270,7 +4260,7 @@ index 4fac27d..14a7ca0 100644
  export type ProviderSubagentTimelinePayload = Extract<
    SessionOutboundMessage,
    { type: "agent.provider_subagents.timeline.get.response" }
-@@ -4179,6 +4183,34 @@ export class DaemonClient {
+@@ -4209,6 +4213,34 @@ export class DaemonClientCore {
      }
    }
  
@@ -4280,7 +4270,7 @@ index 4fac27d..14a7ca0 100644
 +    options: { requestId?: string; timeout?: number } = {},
 +  ): Promise<DshTrajectoryPayload> {
 +    const requestId = this.createRequestId(options.requestId);
-+    const message = SessionInboundMessageSchema.parse({
++    const message = this.codec.parseInbound({
 +      type: "agent.dsh.trajectory.request",
 +      agentId,
 +      requestId,
@@ -4429,10 +4419,10 @@ index 97f44c1..7c7c3e6 100644
      return true;
    });
 diff --git a/packages/protocol/src/messages.ts b/packages/protocol/src/messages.ts
-index a3d59bf..1374d50 100644
+index 248bf10..1c8d274 100644
 --- a/packages/protocol/src/messages.ts
 +++ b/packages/protocol/src/messages.ts
-@@ -495,6 +495,8 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
+@@ -514,6 +514,8 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
      supportsRewindFiles: z.boolean().optional().default(false),
      // COMPAT(rewind): added in v0.1.X, drop when floor >= v0.1.X.
      supportsRewindBoth: z.boolean().optional().default(false),
@@ -4441,7 +4431,7 @@ index a3d59bf..1374d50 100644
    })
    .catchall(z.boolean());
  
-@@ -943,6 +945,43 @@ export const AgentBackgroundWorkSummarySchema = z.object({
+@@ -967,6 +969,43 @@ export const AgentBackgroundWorkSummarySchema = z.object({
  
  export type AgentBackgroundWorkSummary = z.infer<typeof AgentBackgroundWorkSummarySchema>;
  
@@ -4485,7 +4475,7 @@ index a3d59bf..1374d50 100644
  export const AgentSnapshotPayloadSchema = z.object({
    id: z.string(),
    provider: AgentProviderSchema,
-@@ -972,6 +1011,8 @@ export const AgentSnapshotPayloadSchema = z.object({
+@@ -996,6 +1035,8 @@ export const AgentSnapshotPayloadSchema = z.object({
    usageScopeKey: z.string().optional(),
    lastUsage: AgentUsageSchema.optional(),
    sessionMetrics: z.array(AgentMetricSchema).optional(),
@@ -4494,7 +4484,7 @@ index a3d59bf..1374d50 100644
    lastError: z.string().optional(),
    title: z.string().nullable(),
    labels: z.record(z.string(), z.string()).default({}),
-@@ -2176,6 +2217,12 @@ export const AgentBackgroundWorkStopRequestMessageSchema = z.object({
+@@ -2197,6 +2238,12 @@ export const AgentBackgroundWorkStopRequestMessageSchema = z.object({
    requestId: z.string(),
  });
  
@@ -4507,7 +4497,7 @@ index a3d59bf..1374d50 100644
  export const ProviderSubagentTimelineRequestMessageSchema = z.object({
    type: z.literal("agent.provider_subagents.timeline.get.request"),
    parentAgentId: z.string(),
-@@ -3725,6 +3772,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
+@@ -3769,6 +3816,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
    FetchAgentTimelineRequestMessageSchema,
    AgentTimelineSearchRequestMessageSchema,
    AgentTimelineListPromptsRequestMessageSchema,
@@ -4515,7 +4505,7 @@ index a3d59bf..1374d50 100644
    ProviderSubagentListRequestMessageSchema,
    AgentBackgroundWorkListRequestMessageSchema,
    AgentBackgroundWorkStopRequestMessageSchema,
-@@ -5353,6 +5401,49 @@ export const AgentBackgroundWorkUpdateMessageSchema = z.object({
+@@ -5412,6 +5460,49 @@ export const AgentBackgroundWorkUpdateMessageSchema = z.object({
    }),
  });
  
@@ -4565,7 +4555,7 @@ index a3d59bf..1374d50 100644
  export const ProviderSubagentTimelineResponseMessageSchema = z.object({
    type: z.literal("agent.provider_subagents.timeline.get.response"),
    payload: z.object({
-@@ -7902,6 +7993,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
+@@ -7976,6 +8067,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
    AgentTimelineReplacementMessageSchema,
    AgentTimelineSearchResponseMessageSchema,
    AgentTimelineListPromptsResponseMessageSchema,
@@ -4574,7 +4564,7 @@ index a3d59bf..1374d50 100644
    ProviderSubagentTimelineResponseMessageSchema,
    ProviderSubagentUpdateMessageSchema,
 diff --git a/packages/protocol/src/provider-config.ts b/packages/protocol/src/provider-config.ts
-index c94f8ca..0f46edd 100644
+index 1a1519b..4f6ca08 100644
 --- a/packages/protocol/src/provider-config.ts
 +++ b/packages/protocol/src/provider-config.ts
 @@ -53,6 +53,8 @@ export const ProviderOverrideSchema = z.object({
@@ -4586,7 +4576,7 @@ index c94f8ca..0f46edd 100644
    env: z.record(z.string(), z.string()).optional(),
    options: z.record(z.string(), z.unknown()).optional(),
    // COMPAT(providerParams): added in v0.10.0, remove after 2027-03-30 once configs use options.
-@@ -65,7 +67,15 @@ export const ProviderOverrideSchema = z.object({
+@@ -66,7 +68,15 @@ export const ProviderOverrideSchema = z.object({
    order: z.number().optional(),
  });
  
@@ -4695,10 +4685,10 @@ index 0dd49eb..606e97b 100644
      const display = buildToolCallDisplayModel({
        name: "plan",
 diff --git a/packages/protocol/src/tool-call-display.ts b/packages/protocol/src/tool-call-display.ts
-index db0aa6d..e00c20d 100644
+index f9b8cb8..50daefc 100644
 --- a/packages/protocol/src/tool-call-display.ts
 +++ b/packages/protocol/src/tool-call-display.ts
-@@ -41,6 +41,12 @@ function humanizeToolName(name: string): string {
+@@ -38,6 +38,12 @@ function humanizeToolName(name: string): string {
    if (/[:./]/.test(trimmed) || trimmed.includes("__")) {
      return trimmed;
    }
@@ -4824,7 +4814,7 @@ index a608026..532d13e 100644
  }
  
 diff --git a/packages/server/src/server/agent/agent-manager.ts b/packages/server/src/server/agent/agent-manager.ts
-index f1f66ec..6e6e028 100644
+index d9b5ab4..5cf6681 100644
 --- a/packages/server/src/server/agent/agent-manager.ts
 +++ b/packages/server/src/server/agent/agent-manager.ts
 @@ -47,6 +47,8 @@ import {
@@ -4836,20 +4826,7 @@ index f1f66ec..6e6e028 100644
    type AgentLaunchContext,
    type AgentSlashCommand,
    type AgentMode,
-@@ -136,7 +138,11 @@ import { withTimeout } from "../../utils/promise-timeout.js";
- import { buildSessionConfig, extractAttention } from "../persistence-hooks.js";
- 
- const RELOAD_SESSION_CLOSE_TIMEOUT_MS = 3_000;
--const INTERRUPT_SESSION_TIMEOUT_MS = 2_000;
-+// A provider answers `session/cancel` when the turn actually stops, which for
-+// an agent driving a long tool (a gradle build, a test suite) means the tool
-+// has to die first. Two seconds is shorter than a tool's own shutdown, so the
-+// cancel used to time out and force-cancel turns that were stopping normally.
-+const INTERRUPT_SESSION_TIMEOUT_MS = 10_000;
- const IMPORTABLE_SESSION_LIST_TIMEOUT_MS = 90_000;
- const STORED_AGENT_CAPABILITIES: AgentCapabilityFlags = {
-   supportsStreaming: false,
-@@ -542,6 +548,8 @@ interface ManagedAgentBase {
+@@ -577,6 +579,8 @@ interface ManagedAgentBase {
    lastUsage?: AgentUsage;
    /** Provider-owned session metrics, replaced whole on every provider update. */
    sessionMetrics?: AgentMetric[];
@@ -4858,7 +4835,7 @@ index f1f66ec..6e6e028 100644
    lastError?: string;
    attention: AttentionState;
    foregroundTurnWaiters: Set<ForegroundTurnWaiter>;
-@@ -915,6 +923,11 @@ function detachedAgentLabelPatch(labels: Record<string, string>): AgentLabelPatc
+@@ -950,6 +954,11 @@ function detachedAgentLabelPatch(labels: Record<string, string>): AgentLabelPatc
   */
  const RETIRED_INTERNAL_AGENT_TTL_MS = 10 * 60 * 1000;
  const RETIRED_INTERNAL_AGENT_LIMIT = 500;
@@ -4870,7 +4847,7 @@ index f1f66ec..6e6e028 100644
  
  export interface RetiredInternalAgent {
    record: ArchivedStoredAgentRecord;
-@@ -946,6 +959,9 @@ export class AgentManager {
+@@ -982,6 +991,9 @@ export class AgentManager {
    private readonly registry?: AgentStorage;
    private readonly durableTimelineStore?: AgentTimelineStore;
    private readonly previousStatuses = new Map<string, AgentLifecycleStatus>();
@@ -4880,7 +4857,7 @@ index f1f66ec..6e6e028 100644
    private readonly backgroundTasks = new Set<Promise<void>>();
    private readonly agentRegistrationTasks = new Set<Promise<void>>();
    private readonly inFlightAgentCloses = new Map<string, Promise<void>>();
-@@ -2690,6 +2706,18 @@ export class AgentManager {
+@@ -2732,6 +2744,18 @@ export class AgentManager {
    async setAgentMode(agentId: string, modeId: string): Promise<AgentProviderNotice | null> {
      return this.runLifecycleMutation(agentId, () =>
        this.withLiveInteractiveSessionUnlocked(agentId, async (agent) => {
@@ -4899,7 +4876,7 @@ index f1f66ec..6e6e028 100644
          const notice = (await agent.session.setMode(modeId)) ?? null;
          await this.drainSessionEvents(agentId);
          const currentMode = (await agent.session.getCurrentMode()) ?? modeId;
-@@ -3483,7 +3511,7 @@ export class AgentManager {
+@@ -3548,7 +3572,7 @@ export class AgentManager {
          });
          agent.pendingReplacement = false;
          if (!agent.activeForegroundTurnId) agent.lifecycle = "idle";
@@ -4908,7 +4885,7 @@ index f1f66ec..6e6e028 100644
          throw error;
        }
        agent.pendingReplacement = false;
-@@ -3504,7 +3532,7 @@ export class AgentManager {
+@@ -3570,7 +3594,7 @@ export class AgentManager {
          this.finalizeForegroundTurn(agent);
        } finally {
          // A steer waiting on this start is released only once the run is cleared.
@@ -4917,7 +4894,7 @@ index f1f66ec..6e6e028 100644
        }
        throw error;
      }
-@@ -3735,7 +3763,7 @@ export class AgentManager {
+@@ -3802,7 +3826,7 @@ export class AgentManager {
          if (turnStream) {
            this.runs.deleteWaiter(agent, turnStream.waiter);
          }
@@ -4926,7 +4903,7 @@ index f1f66ec..6e6e028 100644
          if (!agent.activeForegroundTurnId) {
            await this.refreshRuntimeInfo(agent);
          }
-@@ -3797,6 +3825,24 @@ export class AgentManager {
+@@ -3864,6 +3888,24 @@ export class AgentManager {
      agent.activeTurnStartedAt = startedAt;
    }
  
@@ -4951,7 +4928,7 @@ index f1f66ec..6e6e028 100644
    private applyActiveTurnTerminal(
      agent: ActiveManagedAgent,
      turnId?: string,
-@@ -4287,13 +4333,25 @@ export class AgentManager {
+@@ -4360,13 +4402,25 @@ export class AgentManager {
          reason: "interrupted",
          turnId: runTurnId,
        });
@@ -4979,7 +4956,7 @@ index f1f66ec..6e6e028 100644
        if (!agent.pendingReplacement) {
          agent.lifecycle = "idle";
          this.touchUpdatedAt(agent);
-@@ -4437,7 +4495,7 @@ export class AgentManager {
+@@ -4510,7 +4564,7 @@ export class AgentManager {
        );
        throw error;
      } finally {
@@ -4988,7 +4965,7 @@ index f1f66ec..6e6e028 100644
      }
    }
  
-@@ -4945,7 +5003,13 @@ export class AgentManager {
+@@ -5018,7 +5072,13 @@ export class AgentManager {
        owner: options?.owner,
        launchEnv: options?.launchEnv,
        session,
@@ -5003,7 +4980,7 @@ index f1f66ec..6e6e028 100644
        config,
        // What the session opened with. Provider defaults edited later reach it when it next opens.
        effectiveOptions,
-@@ -5001,6 +5065,7 @@ export class AgentManager {
+@@ -5074,6 +5134,7 @@ export class AgentManager {
      this.agentStreamCoalescer.flushAndDiscard(agent.id);
      this.agents.delete(agent.id);
      this.previousStatuses.delete(agent.id);
@@ -5011,7 +4988,7 @@ index f1f66ec..6e6e028 100644
      if (agent.unsubscribeSession) {
        agent.unsubscribeSession();
        agent.unsubscribeSession = null;
-@@ -5090,9 +5155,28 @@ export class AgentManager {
+@@ -5163,9 +5224,28 @@ export class AgentManager {
        .then(async () => {
          const current = this.agents.get(agentId);
          if (!current) {
@@ -5040,7 +5017,7 @@ index f1f66ec..6e6e028 100644
            return;
          }
          this.logger.trace(
-@@ -5157,6 +5241,7 @@ export class AgentManager {
+@@ -5234,6 +5314,7 @@ export class AgentManager {
            ? this.backgroundWork.clear(agent.id)
            : this.backgroundWork.apply(agent.id, event.items);
        this.publishBackgroundWork(agent.id, items);
@@ -5048,7 +5025,7 @@ index f1f66ec..6e6e028 100644
        return;
      }
      // Resolve notice membership before selecting the foreground run's waiters.
-@@ -5677,6 +5762,8 @@ export class AgentManager {
+@@ -5754,6 +5835,8 @@ export class AgentManager {
    }): Promise<void> | undefined {
      const { agent, event, options, isForegroundEvent, eventTurnId, terminalDisposition, flags } =
        params;
@@ -5057,7 +5034,7 @@ index f1f66ec..6e6e028 100644
      switch (event.type) {
        case "thread_started":
          this.onStreamThreadStarted(agent);
-@@ -5686,7 +5773,6 @@ export class AgentManager {
+@@ -5763,7 +5846,6 @@ export class AgentManager {
          this.emitState(agent);
          return undefined;
        case "session_metrics_updated":
@@ -5065,7 +5042,7 @@ index f1f66ec..6e6e028 100644
          agent.sessionMetrics = sanitizeAgentMetrics(event.metrics);
          flags.shouldDispatchEvent = false;
          this.emitState(agent);
-@@ -5694,9 +5780,7 @@ export class AgentManager {
+@@ -5771,9 +5853,7 @@ export class AgentManager {
        case "mode_changed":
          this.applyObservedMode(agent, event.currentModeId);
          agent.availableModes = event.availableModes;
@@ -5076,7 +5053,7 @@ index f1f66ec..6e6e028 100644
          flags.shouldDispatchEvent = false;
          this.emitState(agent);
          return undefined;
-@@ -5704,8 +5788,7 @@ export class AgentManager {
+@@ -5781,8 +5861,7 @@ export class AgentManager {
          agent.runtimeInfo = event.runtimeInfo;
          if (!agent.persistence && event.runtimeInfo.sessionId) {
            agent.persistence = normalizePersistenceForConfig(
@@ -5086,7 +5063,7 @@ index f1f66ec..6e6e028 100644
            );
          }
          this.applyObservedMode(agent, event.runtimeInfo.modeId ?? agent.currentModeId);
-@@ -5715,6 +5798,14 @@ export class AgentManager {
+@@ -5792,6 +5871,14 @@ export class AgentManager {
        case "thinking_option_changed":
          this.onStreamThinkingOptionChanged({ agent, event, flags });
          return undefined;
@@ -5101,7 +5078,7 @@ index f1f66ec..6e6e028 100644
        case "options_changed":
          this.onStreamOptionsChanged({ agent, patch: event.patch, flags });
          return undefined;
-@@ -5761,7 +5852,68 @@ export class AgentManager {
+@@ -5837,7 +5924,68 @@ export class AgentManager {
          return undefined;
      }
    }
@@ -5171,7 +5148,7 @@ index f1f66ec..6e6e028 100644
    private onStreamThreadStarted(agent: ActiveManagedAgent): void {
      const previousSessionId = agent.persistence?.sessionId ?? null;
      this.refreshSessionPersistence(agent);
-@@ -6250,6 +6402,98 @@ export class AgentManager {
+@@ -6388,6 +6536,98 @@ export class AgentManager {
      }
    }
  
@@ -5270,7 +5247,7 @@ index f1f66ec..6e6e028 100644
    private checkAndSetAttention(agent: ManagedAgent): void {
      const previousStatus = this.previousStatuses.get(agent.id);
      const currentStatus = agent.lifecycle;
-@@ -6257,11 +6501,17 @@ export class AgentManager {
+@@ -6395,11 +6635,17 @@ export class AgentManager {
      // Track the new status
      this.previousStatuses.set(agent.id, currentStatus);
  
@@ -5288,7 +5265,7 @@ index f1f66ec..6e6e028 100644
        this.raiseErrorAttention(agent);
        return;
      }
-@@ -6276,6 +6526,26 @@ export class AgentManager {
+@@ -6414,6 +6660,26 @@ export class AgentManager {
      }
  
      if (finished) {
@@ -5316,14 +5293,14 @@ index f1f66ec..6e6e028 100644
          requiresAttention: true,
          attentionReason: "finished",
 diff --git a/packages/server/src/server/agent/agent-messages/envelope.ts b/packages/server/src/server/agent/agent-messages/envelope.ts
-index c0025df..bfb37b9 100644
+index 2b0d945..009c541 100644
 --- a/packages/server/src/server/agent/agent-messages/envelope.ts
 +++ b/packages/server/src/server/agent/agent-messages/envelope.ts
-@@ -253,7 +253,15 @@ export function formatSystemNotificationPrompt(reason: string): string {
-   return `<paseo-system>\n${reason}\n</paseo-system>`;
+@@ -350,3 +350,17 @@ function projectAgentMessage(
+ export function formatSystemNotificationPrompt(body: string): string {
+   return formatAgentMessage({ id: randomUUID(), source: { kind: "schedule" }, text: body });
  }
- 
--const SYSTEM_ENVELOPE_PATTERN = /^<paseo-system>\n[\s\S]*\n<\/paseo-system>$/;
++
 +/**
 + * A message that is nothing but a harness envelope is context the agent's own
 + * runtime injected, never something a person typed. Paseo's notifications use
@@ -5333,9 +5310,10 @@ index c0025df..bfb37b9 100644
 + */
 +const SYSTEM_ENVELOPE_PATTERN =
 +  /^(?:<paseo-system>\n[\s\S]*\n<\/paseo-system>|<system-reminder>[\s\S]*<\/system-reminder>)$/;
- 
- export function isSystemInjectedEnvelope(text: string): boolean {
-   return SYSTEM_ENVELOPE_PATTERN.test(text);
++
++export function isSystemInjectedEnvelope(text: string): boolean {
++  return SYSTEM_ENVELOPE_PATTERN.test(text);
++}
 diff --git a/packages/server/src/server/agent/agent-projections.test.ts b/packages/server/src/server/agent/agent-projections.test.ts
 index 34a8c50..56fb334 100644
 --- a/packages/server/src/server/agent/agent-projections.test.ts
@@ -5393,10 +5371,10 @@ index 74618d5..cfa68a1 100644
      payload.lastError = agent.lastError;
    }
 diff --git a/packages/server/src/server/agent/agent-prompt.test.ts b/packages/server/src/server/agent/agent-prompt.test.ts
-index 6a169c6..3f399c8 100644
+index 21c65b5..4b81989 100644
 --- a/packages/server/src/server/agent/agent-prompt.test.ts
 +++ b/packages/server/src/server/agent/agent-prompt.test.ts
-@@ -14,7 +14,11 @@ import { join } from "node:path";
+@@ -6,8 +6,16 @@ import { join } from "node:path";
  
  import { createTestLogger } from "../../test-utils/test-logger.js";
  import { AgentManager } from "./agent-manager.js";
@@ -5407,12 +5385,22 @@ index 6a169c6..3f399c8 100644
 +  waitForAgentRunStartWithTimeout,
 +} from "./agent-prompt.js";
  import { ForegroundPromptStart } from "./agent-run-state.js";
++import {
++  formatSystemNotificationPrompt,
++  isSystemInjectedEnvelope,
++} from "./agent-messages/envelope.js";
  import type {
    AgentClient,
-@@ -28,6 +32,77 @@ test("isSystemInjectedEnvelope matches the envelope formatSystemNotificationProm
-   expect(isSystemInjectedEnvelope("hello world")).toBe(false);
- });
+   AgentRunResult,
+@@ -15,6 +23,82 @@ import type {
+   AgentStreamEvent,
+ } from "./agent-sdk-types.js";
  
++test("isSystemInjectedEnvelope matches the envelope formatSystemNotificationPrompt produces", () => {
++  expect(isSystemInjectedEnvelope(formatSystemNotificationPrompt("child finished"))).toBe(true);
++  expect(isSystemInjectedEnvelope("hello world")).toBe(false);
++});
++
 +function createRunController(capabilities: Record<string, boolean | undefined>) {
 +  const calls: string[] = [];
 +  const controller: AgentRunController = {
@@ -5488,10 +5476,10 @@ index 6a169c6..3f399c8 100644
  const EXPECTED_RUN_START_BUDGET_MS = 60_000;
  // The slowest provider startup budget the run-start wait has to sit outside of today
 diff --git a/packages/server/src/server/agent/agent-sdk-types.ts b/packages/server/src/server/agent/agent-sdk-types.ts
-index 8066186..3230efc 100644
+index bb93d4c..3f66100 100644
 --- a/packages/server/src/server/agent/agent-sdk-types.ts
 +++ b/packages/server/src/server/agent/agent-sdk-types.ts
-@@ -191,6 +191,11 @@ export interface AgentCapabilityFlags {
+@@ -195,6 +195,11 @@ export interface AgentCapabilityFlags {
    supportsRewindConversation?: boolean;
    supportsRewindFiles?: boolean;
    supportsRewindBoth?: boolean;
@@ -5503,7 +5491,7 @@ index 8066186..3230efc 100644
  }
  
  export interface AgentPersistenceHandle {
-@@ -239,6 +244,49 @@ export interface AgentUsage {
+@@ -250,6 +255,49 @@ export interface AgentUsage {
    contextWindowUsedTokens?: number;
  }
  
@@ -5553,7 +5541,7 @@ index 8066186..3230efc 100644
  export const TOOL_CALL_ICON_NAMES = [
    "wrench",
    "square_terminal",
-@@ -438,6 +486,13 @@ export type AgentStreamEvent =
+@@ -449,6 +497,13 @@ export type AgentStreamEvent =
    | { type: "usage_updated"; provider: AgentProvider; usage: AgentUsage; turnId?: string }
    /** Full replacement of the metrics shown for the session. An empty list clears them. */
    | { type: "session_metrics_updated"; provider: AgentProvider; metrics: AgentMetric[] }
@@ -5995,7 +5983,7 @@ index f7574a0..551cedb 100644
          contract:
            providerId === HUB_E2E_PROVIDER_ID
 diff --git a/packages/server/src/server/agent/providers/acp-agent.test.ts b/packages/server/src/server/agent/providers/acp-agent.test.ts
-index c0d46ab..dd8e293 100644
+index e99c4e7..4ce43b9 100644
 --- a/packages/server/src/server/agent/providers/acp-agent.test.ts
 +++ b/packages/server/src/server/agent/providers/acp-agent.test.ts
 @@ -1,6 +1,6 @@
@@ -6025,7 +6013,7 @@ index c0d46ab..dd8e293 100644
    resolveACPModeSelection,
    resolveACPModelSelection,
    summarizeACPRequestError,
-@@ -51,12 +56,14 @@ import {
+@@ -52,12 +57,14 @@ import {
    transformCopilotSessionResponse,
    writeCopilotProviderMode,
  } from "./copilot-acp-agent.js";
@@ -6041,7 +6029,7 @@ index c0d46ab..dd8e293 100644
    AgentSession,
    ProviderRefreshContext,
  } from "../agent-sdk-types.js";
-@@ -104,6 +111,7 @@ interface ACPSessionInternals {
+@@ -105,6 +112,7 @@ interface ACPSessionInternals {
    connection: {
      prompt: (...args: unknown[]) => Promise<PromptResponse>;
      signal: AbortSignal;
@@ -6049,7 +6037,7 @@ index c0d46ab..dd8e293 100644
    };
    activeForegroundTurnId: string | null;
    configOptions: SessionConfigOption[];
-@@ -217,14 +225,25 @@ class FakeTerminator {
+@@ -218,14 +226,25 @@ class FakeTerminator {
    }
  }
  
@@ -6075,7 +6063,7 @@ index c0d46ab..dd8e293 100644
  ): ACPAgentSession {
    return new ACPAgentSession(
      {
-@@ -239,6 +258,12 @@ function createSessionWithConfig(
+@@ -240,6 +259,12 @@ function createSessionWithConfig(
        logger,
        defaultCommand: ["claude", "--acp"],
        defaultModes: [],
@@ -6088,7 +6076,7 @@ index c0d46ab..dd8e293 100644
        capabilities: {
          supportsStreaming: true,
          supportsSessionPersistence: true,
-@@ -246,7 +271,9 @@ function createSessionWithConfig(
+@@ -247,7 +272,9 @@ function createSessionWithConfig(
          supportsMcpServers: true,
          supportsReasoningStream: true,
          supportsToolInvocations: true,
@@ -6098,7 +6086,7 @@ index c0d46ab..dd8e293 100644
      },
    );
  }
-@@ -894,6 +921,117 @@ describe("ACPAgentSession terminal tools", () => {
+@@ -895,6 +922,117 @@ describe("ACPAgentSession terminal tools", () => {
        exitStatus: { exitCode: 0, signal: null },
      });
    });
@@ -6216,7 +6204,7 @@ index c0d46ab..dd8e293 100644
  });
  
  describe("mapACPUsage", () => {
-@@ -1485,6 +1623,64 @@ describe("ACPAgentSession Zed parity", () => {
+@@ -1486,6 +1624,64 @@ describe("ACPAgentSession Zed parity", () => {
      });
    });
  
@@ -6281,7 +6269,7 @@ index c0d46ab..dd8e293 100644
    test("preserves ACP permission requests after invalid selected actions", async () => {
      const session = createSessionWithConfig({ provider: "generic-acp" });
      const events: AgentStreamEvent[] = [];
-@@ -1538,6 +1734,203 @@ describe("ACPAgentSession Zed parity", () => {
+@@ -1539,6 +1735,203 @@ describe("ACPAgentSession Zed parity", () => {
      });
    });
  
@@ -6485,7 +6473,7 @@ index c0d46ab..dd8e293 100644
    test("auto-accepts ACP permission requests when the shared feature is enabled", async () => {
      const session = createSessionWithConfig({
        provider: "cursor-acp",
-@@ -3596,14 +3989,120 @@ describe("ACPAgentSession", () => {
+@@ -3597,14 +3990,120 @@ describe("ACPAgentSession", () => {
      );
    });
  
@@ -6611,7 +6599,7 @@ index c0d46ab..dd8e293 100644
  
      await session.extNotification("_kiro.dev/commands/available", {
        sessionId: "session-1",
-@@ -3832,7 +4331,7 @@ describe("ACPAgentSession", () => {
+@@ -3833,7 +4332,7 @@ describe("ACPAgentSession", () => {
      ]);
    });
  
@@ -6620,7 +6608,7 @@ index c0d46ab..dd8e293 100644
      const session = createSession();
      asInternals<ACPSessionInternals>(session).sessionId = "session-1";
  
-@@ -3850,22 +4349,23 @@ describe("ACPAgentSession", () => {
+@@ -3851,22 +4350,23 @@ describe("ACPAgentSession", () => {
        } as SessionUpdate,
      });
  
@@ -6659,7 +6647,7 @@ index c0d46ab..dd8e293 100644
    });
  
    test("startTurn returns before the ACP prompt settles and completes later via subscribers", async () => {
-@@ -3906,128 +4406,276 @@ describe("ACPAgentSession", () => {
+@@ -3907,128 +4407,276 @@ describe("ACPAgentSession", () => {
      expect(asInternals<ACPSessionInternals>(session).activeForegroundTurnId).toBeNull();
    });
  
@@ -7027,7 +7015,7 @@ index c0d46ab..dd8e293 100644
      const events: AgentStreamEvent[] = [];
      let resolvePrompt!: (value: PromptResponse) => void;
      const prompt = vi.fn(
-@@ -4036,1832 +4684,4044 @@ describe("ACPAgentSession", () => {
+@@ -4037,1832 +4685,4044 @@ describe("ACPAgentSession", () => {
            resolvePrompt = resolve;
          }),
      );
@@ -8334,17 +8322,14 @@ index c0d46ab..dd8e293 100644
      );
  
 -    await expect(session.initializeNewSession()).rejects.toThrow("session/new failed");
--
--    expect(terminator.terminated).toContain(child);
--  });
 +    asInternals<ACPSessionInternals>(session).sessionId = sessionResponse.sessionId;
 +    asInternals<ACPSessionInternals>(session).connection = connection;
  
--  test("terminates the ACP process when session/load fails", async () => {
--    const terminator = new FakeTerminator();
--    const child = createProbeChildStub();
+-    expect(terminator.terminated).toContain(child);
+-  });
 +    await session.startTurn("hello");
-+
+ 
+-  test("terminates the ACP process when session/load fails", async () => {
 +    await expect(turnFailed).resolves.toMatchObject({
 +      error: expect.stringContaining(upstreamMessage),
 +      code: "-32000",
@@ -8553,7 +8538,8 @@ index c0d46ab..dd8e293 100644
 +  });
 +
 +  test("close() terminates the main child process via the process tree", async () => {
-+    const terminator = new FakeTerminator();
+     const terminator = new FakeTerminator();
+-    const child = createProbeChildStub();
 +    const session = createSession({ terminateProcess: terminator.terminate });
 +    const internals = asInternals<ACPCloseInternals>(session);
 +
@@ -8731,11 +8717,10 @@ index c0d46ab..dd8e293 100644
 +  test("terminates the ACP process when session/load fails", async () => {
 +    const terminator = new FakeTerminator();
 +    const child = createProbeChildStub();
- 
-     class FailingLoadSession extends ACPAgentSession {
-       protected override async spawnProcess(): Promise<SpawnedACPProcess> {
-         return {
--          child,
++
++    class FailingLoadSession extends ACPAgentSession {
++      protected override async spawnProcess(): Promise<SpawnedACPProcess> {
++        return {
 +          child,
 +          connection: {
 +            loadSession: vi.fn().mockRejectedValue(new Error("session/load failed")),
@@ -9083,14 +9068,11 @@ index c0d46ab..dd8e293 100644
 +      protected override async spawnProcess(): Promise<SpawnedACPProcess> {
 +        return {
 +          child: createProbeChildStub(),
-           connection: {
--            loadSession: vi.fn().mockRejectedValue(new Error("session/load failed")),
++          connection: {
 +            prompt: vi.fn(),
 +            loadSession,
 +            unstable_resumeSession: unstableResumeSession,
-           } as unknown as ClientSideConnection,
--          initialize: { agentCapabilities: { loadSession: true } },
--        };
++          } as unknown as ClientSideConnection,
 +          initialize: { agentCapabilities: args.capabilities ?? {} },
 +        } as SpawnedACPProcess;
 +      }
@@ -9457,7 +9439,7 @@ index c0d46ab..dd8e293 100644
 +      if (prompt[0]?.text === "crash") {
 +        process.stderr.write("fixture crash\\n");
 +        process.exit(3);
-       }
++      }
 +      setTimeout(() => process.exit(0), 100);
 +      return { stopReason: "end_turn" };
 +    },
@@ -9602,11 +9584,9 @@ index c0d46ab..dd8e293 100644
 +      expect(await session.canStopRuntime()).toBe(true);
 +    } finally {
 +      await session.close();
-     }
++    }
 +  });
- 
--    const session = new FailingLoadSession(
--      { provider: "cursor", cwd: "/tmp/paseo-acp-test" },
++
 +  test("a failed terminal spawn does not pin the runtime or discard its diagnostic", async () => {
 +    const session = createSession();
 +    try {
@@ -9634,16 +9614,11 @@ index c0d46ab..dd8e293 100644
 +    await writeFile(agentScript, PERMISSIVE_MODEL_ACP_AGENT);
 +    const session = new ACPAgentSession(
 +      { provider: "test-acp", cwd: dir },
-       {
--        provider: "cursor",
++      {
 +        provider: "test-acp",
-         logger: createTestLogger(),
--        defaultCommand: ["cursor-agent", "acp"],
++        logger: createTestLogger(),
 +        defaultCommand: [process.execPath, agentScript],
-         defaultModes: [],
--        capabilities: {
--          supportsStreaming: true,
--          supportsSessionPersistence: true,
++        defaultModes: [],
 +        capabilities: { supportsStreaming: true, supportsSessionPersistence: true },
 +        launchEnv: {
 +          ACP_SDK_URL: pathToFileURL(
@@ -9787,15 +9762,11 @@ index c0d46ab..dd8e293 100644
 +            ...agentEnv,
 +          },
 +          ...override,
-         },
--        handle: { provider: "cursor", sessionId: "session-1" },
--        terminateProcess: terminator.terminate,
-       },
--    );
++        },
++      },
 +    });
 +  }
- 
--    await expect(session.initializeResumedSession()).rejects.toThrow("session/load failed");
++
 +  async function createSessionOnModel(
 +    registry: ReturnType<typeof buildRegistry>,
 +    model: string,
@@ -9804,8 +9775,7 @@ index c0d46ab..dd8e293 100644
 +    session = await client.createSession({ provider: "permissive", cwd: dir, model });
 +    return session;
 +  }
- 
--    expect(terminator.terminated).toContain(child);
++
 +  test("runs on a model added through additionalModels that the agent does not advertise", async () => {
 +    const registry = buildRegistry({
 +      additionalModels: [{ id: "stealth/pixel-canary", label: "Pixel Canary" }],
@@ -9814,116 +9784,84 @@ index c0d46ab..dd8e293 100644
 +    const created = await createSessionOnModel(registry, "stealth/pixel-canary");
 +
 +    expect((await created.getRuntimeInfo()).model).toBe("stealth/pixel-canary");
-   });
--});
- 
--describe("ACPAgentClient probe cleanup", () => {
--  afterEach(() => {
--    vi.restoreAllMocks();
++  });
++
 +  test("runs on a model from a replacement models list that the agent does not advertise", async () => {
 +    const registry = buildRegistry({
 +      models: [{ id: "stealth/pixel-canary", label: "Pixel Canary" }],
 +    });
-+
-+    const created = await createSessionOnModel(registry, "stealth/pixel-canary");
-+
-+    expect((await created.getRuntimeInfo()).model).toBe("stealth/pixel-canary");
-   });
  
--  test("terminates the probe process tree and closes its stdio", async () => {
--    const terminator = new FakeTerminator();
--    const child = createProbeChildStub();
-+  test("runs on a model from additionalModels when the agent advertises no models", async () => {
-+    const registry = buildRegistry(
-+      { additionalModels: [{ id: "stealth/pixel-canary", label: "Pixel Canary" }] },
-+      { ACP_ADVERTISE_MODELS: "none" },
-+    );
- 
--    class TestACPAgentClient extends ACPAgentClient {
+-    class FailingLoadSession extends ACPAgentSession {
 -      protected override async spawnProcess(): Promise<SpawnedACPProcess> {
 -        return {
 -          child,
 -          connection: {
--            newSession: vi.fn().mockResolvedValue({
--              modes: null,
--              models: null,
--              configOptions: [],
--            }),
--          },
--          initialize: { agentCapabilities: {} },
--        } as SpawnedACPProcess;
+-            loadSession: vi.fn().mockRejectedValue(new Error("session/load failed")),
+-          } as unknown as ClientSideConnection,
+-          initialize: { agentCapabilities: { loadSession: true } },
+-        };
 -      }
 -    }
 +    const created = await createSessionOnModel(registry, "stealth/pixel-canary");
  
--    const client = new TestACPAgentClient({
--      provider: "claude-acp",
--      logger: createTestLogger(),
--      defaultCommand: ["claude", "--acp"],
--      defaultModes: [],
--      terminateProcess: terminator.terminate,
+-    const session = new FailingLoadSession(
+-      { provider: "cursor", cwd: "/tmp/paseo-acp-test" },
+-      {
+-        provider: "cursor",
+-        logger: createTestLogger(),
+-        defaultCommand: ["cursor-agent", "acp"],
+-        defaultModes: [],
+-        capabilities: {
+-          supportsStreaming: true,
+-          supportsSessionPersistence: true,
+-        },
+-        handle: { provider: "cursor", sessionId: "session-1" },
+-        terminateProcess: terminator.terminate,
+-      },
++    expect((await created.getRuntimeInfo()).model).toBe("stealth/pixel-canary");
++  });
++
++  test("runs on a model from additionalModels when the agent advertises no models", async () => {
++    const registry = buildRegistry(
++      { additionalModels: [{ id: "stealth/pixel-canary", label: "Pixel Canary" }] },
++      { ACP_ADVERTISE_MODELS: "none" },
+     );
+ 
+-    await expect(session.initializeResumedSession()).rejects.toThrow("session/load failed");
++    const created = await createSessionOnModel(registry, "stealth/pixel-canary");
+ 
+-    expect(terminator.terminated).toContain(child);
 +    expect((await created.getRuntimeInfo()).model).toBe("stealth/pixel-canary");
 +  });
 +
 +  test("resumes on a model added through additionalModels that the agent does not advertise", async () => {
 +    const registry = buildRegistry({
 +      additionalModels: [{ id: "stealth/pixel-canary", label: "Pixel Canary" }],
-     });
++    });
 +    const client = registry.permissive.createClient(createTestLogger());
- 
--    await client.fetchCatalog({ scope: "workspace", cwd: "/tmp/acp-models", force: false });
++
 +    session = await client.resumeSession(
 +      { provider: "permissive", sessionId: "permissive-session", metadata: { cwd: dir } },
 +      { model: "stealth/pixel-canary" },
 +    );
- 
--    expect(terminator.terminated).toContain(child);
--    expect(child.stdin.destroyed).toBe(true);
--    expect(child.stdout.destroyed).toBe(true);
--    expect(child.stderr.destroyed).toBe(true);
++
 +    expect((await session.getRuntimeInfo()).model).toBe("stealth/pixel-canary");
-   });
- 
--  test("closes the native catalog probe session before terminating its process", async () => {
--    const terminator = new FakeTerminator();
--    const child = createProbeChildStub();
--    const closeSession = vi.fn().mockImplementation(async () => {
--      expect(terminator.terminated).toEqual([]);
--      return {};
++  });
++
 +  test("keeps the agent's model when the requested model is neither advertised nor configured", async () => {
 +    const registry = buildRegistry({
 +      additionalModels: [{ id: "stealth/pixel-canary", label: "Pixel Canary" }],
-     });
- 
--    class TestACPAgentClient extends ACPAgentClient {
--      protected override async spawnProcess(): Promise<SpawnedACPProcess> {
--        return {
--          child,
--          connection: {
--            newSession: vi.fn().mockResolvedValue({
--              sessionId: "catalog-probe-session",
--              modes: null,
--              models: null,
--              configOptions: [],
--            }),
--            unstable_closeSession: closeSession,
--          },
--          initialize: { agentCapabilities: { sessionCapabilities: { close: {} } } },
--        } as unknown as SpawnedACPProcess;
--      }
--    }
-+    const created = await createSessionOnModel(registry, "stale/removed-model");
- 
--    const client = new TestACPAgentClient({
--      provider: "claude-acp",
--      logger: createTestLogger(),
--      defaultCommand: ["claude", "--acp"],
--      defaultModes: [],
--      terminateProcess: terminator.terminate,
-+    expect((await created.getRuntimeInfo()).model).toBe("advertised-default");
-+  });
-+});
++    });
 +
++    const created = await createSessionOnModel(registry, "stale/removed-model");
++
++    expect((await created.getRuntimeInfo()).model).toBe("advertised-default");
+   });
+ });
+ 
+-describe("ACPAgentClient probe cleanup", () => {
+-  afterEach(() => {
+-    vi.restoreAllMocks();
 +describe("ACP provider hook out-of-band commands", () => {
 +  function createKimiHookedSession(): ACPAgentSession {
 +    const session = createSessionWithConfig(
@@ -9952,54 +9890,38 @@ index c0d46ab..dd8e293 100644
 +    expect(parseKimiGoalCommand("/goal cancel")).toEqual({
 +      kind: "control",
 +      action: "cancel",
-     });
++    });
 +    expect(parseKimiGoalCommand("/goal status")).toEqual({ kind: "status" });
 +    expect(parseKimiGoalCommand("/goal")).toEqual({ kind: "status" });
-+  });
- 
--    await client.fetchCatalog({ scope: "workspace", cwd: "/tmp/acp-models", force: false });
-+  test("claims only the read-only /goal report without allocating a turn", () => {
-+    const session = createKimiHookedSession();
- 
--    expect(closeSession).toHaveBeenCalledWith({ sessionId: "catalog-probe-session" });
--    expect(terminator.terminated).toContain(child);
-+    expect(session.tryHandleOutOfBand("/goal status")).not.toBeNull();
-+    expect(session.tryHandleOutOfBand("/goal")).not.toBeNull();
    });
  
--  test("closes a catalog probe session that finishes being created after refresh aborts", async () => {
+-  test("terminates the probe process tree and closes its stdio", async () => {
 -    const terminator = new FakeTerminator();
 -    const child = createProbeChildStub();
--    const abort = new AbortController();
--    let resolveNewSession!: (value: {
--      sessionId: string;
--      modes: null;
--      models: null;
--      configOptions: [];
--    }) => void;
--    const newSession = vi.fn(
--      () =>
--        new Promise<{
--          sessionId: string;
--          modes: null;
--          models: null;
--          configOptions: [];
--        }>((resolve) => {
--          resolveNewSession = resolve;
--        }),
--    );
--    const closeSession = vi.fn().mockResolvedValue({});
-+  test("leaves unsupported and ordinary prompts to the normal turn path", () => {
++  test("claims only the read-only /goal report without allocating a turn", () => {
 +    const session = createKimiHookedSession();
  
 -    class TestACPAgentClient extends ACPAgentClient {
 -      protected override async spawnProcess(): Promise<SpawnedACPProcess> {
 -        return {
 -          child,
--          connection: { newSession, unstable_closeSession: closeSession },
--          initialize: { agentCapabilities: { sessionCapabilities: { close: {} } } },
--        } as unknown as SpawnedACPProcess;
+-          connection: {
+-            newSession: vi.fn().mockResolvedValue({
+-              modes: null,
+-              models: null,
+-              configOptions: [],
+-            }),
+-          },
+-          initialize: { agentCapabilities: {} },
+-        } as SpawnedACPProcess;
 -      }
++    expect(session.tryHandleOutOfBand("/goal status")).not.toBeNull();
++    expect(session.tryHandleOutOfBand("/goal")).not.toBeNull();
++  });
++
++  test("leaves unsupported and ordinary prompts to the normal turn path", () => {
++    const session = createKimiHookedSession();
++
 +    expect(session.tryHandleOutOfBand("/goal write the runbook")).toBeNull();
 +    expect(session.tryHandleOutOfBand("/goal pause")).toBeNull();
 +    expect(session.tryHandleOutOfBand("/goal resume")).toBeNull();
@@ -10025,15 +9947,9 @@ index c0d46ab..dd8e293 100644
 -      defaultModes: [],
 -      terminateProcess: terminator.terminate,
 -    });
--    const context: ProviderRefreshContext = {
--      signal: abort.signal,
--      runActivity: async (_name, operation) => await operation(),
--    };
--    const catalog = client.fetchCatalog(
--      { scope: "workspace", cwd: "/tmp/acp-models", force: false },
--      context,
 +    await handler.run({ emit: (event) => events.push(event) });
-+
+ 
+-    await client.fetchCatalog({ scope: "workspace", cwd: "/tmp/acp-models", force: false });
 +    expect(events).toEqual([
 +      {
 +        type: "timeline",
@@ -10045,41 +9961,36 @@ index c0d46ab..dd8e293 100644
 +      },
 +    ]);
 +  });
-+
+ 
+-    expect(terminator.terminated).toContain(child);
+-    expect(child.stdin.destroyed).toBe(true);
+-    expect(child.stdout.destroyed).toBe(true);
+-    expect(child.stderr.destroyed).toBe(true);
 +  test("ignores out-of-band commands before the ACP session id is known", () => {
 +    const session = createSessionWithConfig(
 +      { provider: "kimi-acp" },
 +      createTestLogger(),
 +      {},
 +      createKimiProviderHooks(),
-     );
--    await vi.waitFor(() => expect(newSession).toHaveBeenCalledOnce());
- 
--    abort.abort(new Error("refresh cancelled"));
--    resolveNewSession({
--      sessionId: "late-catalog-probe-session",
--      modes: null,
--      models: null,
--      configOptions: [],
--    });
++    );
++
 +    expect(session.tryHandleOutOfBand("/goal pause")).toBeNull();
-+  });
+   });
  
--    await expect(catalog).rejects.toThrow("refresh cancelled");
--    expect(closeSession).toHaveBeenCalledWith({ sessionId: "late-catalog-probe-session" });
--    expect(terminator.terminated).toContain(child);
+-  test("closes the native catalog probe session before terminating its process", async () => {
+-    const terminator = new FakeTerminator();
+-    const child = createProbeChildStub();
+-    const closeSession = vi.fn().mockImplementation(async () => {
+-      expect(terminator.terminated).toEqual([]);
+-      return {};
 +  test("ignores out-of-band commands when the provider supplies no hooks", () => {
 +    const session = createSessionWithConfig({ provider: "claude-acp" });
 +    asInternals<ACPSessionInternals>(session).sessionId = "session-1";
 +
 +    expect(session.tryHandleOutOfBand("/goal pause")).toBeNull();
-   });
++  });
 +});
- 
--  test("closes the native feature probe session before terminating its process", async () => {
--    const terminator = new FakeTerminator();
--    const child = createProbeChildStub();
--    const closeSession = vi.fn().mockResolvedValue({});
++
 +describe("ACP provider hook prompt transform", () => {
 +  function createHookTestSession(providerHooks: ACPProviderHooks) {
 +    const events: AgentStreamEvent[] = [];
@@ -10087,7 +9998,7 @@ index c0d46ab..dd8e293 100644
 +    let settleTurn!: () => void;
 +    const settled = new Promise<void>((resolve) => {
 +      settleTurn = resolve;
-+    });
+     });
  
 -    class TestACPAgentClient extends ACPAgentClient {
 -      protected override async spawnProcess(): Promise<SpawnedACPProcess> {
@@ -10095,10 +10006,10 @@ index c0d46ab..dd8e293 100644
 -          child,
 -          connection: {
 -            newSession: vi.fn().mockResolvedValue({
--              sessionId: "feature-probe-session",
+-              sessionId: "catalog-probe-session",
 -              modes: null,
 -              models: null,
--              configOptions: [copilotAgentConfigOption("Probe Agent")],
+-              configOptions: [],
 -            }),
 -            unstable_closeSession: closeSession,
 -          },
@@ -10123,11 +10034,10 @@ index c0d46ab..dd8e293 100644
 +    });
  
 -    const client = new TestACPAgentClient({
--      provider: "copilot",
+-      provider: "claude-acp",
 -      logger: createTestLogger(),
--      defaultCommand: ["copilot", "--acp"],
+-      defaultCommand: ["claude", "--acp"],
 -      defaultModes: [],
--      configFeatureOptions: [COPILOT_AGENT_FEATURE_OPTION],
 -      terminateProcess: terminator.terminate,
 +    return { session, events, prompt, settled };
 +  }
@@ -10145,13 +10055,15 @@ index c0d46ab..dd8e293 100644
 +        seen.push(outgoing);
 +        return "Write the runbook.";
 +      },
-+    });
-+
-+    const { turnId } = await session.startTurn("/goal write the runbook", {
-+      clientMessageId: "msg-client-1",
      });
  
--    await client.listControls({ provider: "copilot", cwd: "/tmp/acp-features" });
+-    await client.fetchCatalog({ scope: "workspace", cwd: "/tmp/acp-models", force: false });
++    const { turnId } = await session.startTurn("/goal write the runbook", {
++      clientMessageId: "msg-client-1",
++    });
+ 
+-    expect(closeSession).toHaveBeenCalledWith({ sessionId: "catalog-probe-session" });
+-    expect(terminator.terminated).toContain(child);
 +    expect(seen).toEqual(["/goal write the runbook"]);
 +    expect(prompt).toHaveBeenCalledWith({
 +      sessionId: "session-1",
@@ -10171,15 +10083,30 @@ index c0d46ab..dd8e293 100644
 +        },
 +      },
 +    ]);
- 
--    expect(closeSession).toHaveBeenCalledWith({ sessionId: "feature-probe-session" });
--    expect(terminator.terminated).toContain(child);
++
 +    await settled;
    });
  
--  test("still terminates the probe when native session close fails", async () => {
+-  test("closes a catalog probe session that finishes being created after refresh aborts", async () => {
 -    const terminator = new FakeTerminator();
 -    const child = createProbeChildStub();
+-    const abort = new AbortController();
+-    let resolveNewSession!: (value: {
+-      sessionId: string;
+-      modes: null;
+-      models: null;
+-      configOptions: [];
+-    }) => void;
+-    const newSession = vi.fn(
+-      () =>
+-        new Promise<{
+-          sessionId: string;
+-          modes: null;
+-          models: null;
+-          configOptions: [];
+-        }>((resolve) => {
+-          resolveNewSession = resolve;
+-        }),
 +  test("a Kimi /goal command reaches the agent as a rewritten prompt", async () => {
 +    const prompt = vi.fn(async (): Promise<PromptResponse> => ({ stopReason: "end_turn" }));
 +    const session = createSessionWithConfig(
@@ -10187,12 +10114,147 @@ index c0d46ab..dd8e293 100644
 +      createTestLogger(),
 +      {},
 +      createKimiProviderHooks(),
-+    );
+     );
+-    const closeSession = vi.fn().mockResolvedValue({});
 +    asInternals<ACPSessionInternals>(session).sessionId = "session_goal-test";
 +    asInternals<ACPSessionInternals>(session).connection = {
 +      prompt,
 +      signal: new AbortController().signal,
 +    };
+ 
+-    class TestACPAgentClient extends ACPAgentClient {
+-      protected override async spawnProcess(): Promise<SpawnedACPProcess> {
+-        return {
+-          child,
+-          connection: { newSession, unstable_closeSession: closeSession },
+-          initialize: { agentCapabilities: { sessionCapabilities: { close: {} } } },
+-        } as unknown as SpawnedACPProcess;
+-      }
+-    }
++    await session.startTurn("/goal write the runbook");
+ 
+-    const client = new TestACPAgentClient({
+-      provider: "claude-acp",
+-      logger: createTestLogger(),
+-      defaultCommand: ["claude", "--acp"],
+-      defaultModes: [],
+-      terminateProcess: terminator.terminate,
+-    });
+-    const context: ProviderRefreshContext = {
+-      signal: abort.signal,
+-      runActivity: async (_name, operation) => await operation(),
+-    };
+-    const catalog = client.fetchCatalog(
+-      { scope: "workspace", cwd: "/tmp/acp-models", force: false },
+-      context,
+-    );
+-    await vi.waitFor(() => expect(newSession).toHaveBeenCalledOnce());
++    const sent = prompt.mock.calls[0]?.[0] as { prompt: Array<{ text: string }> };
++    expect(sent.prompt[0]?.text).not.toBe("/goal write the runbook");
++    expect(sent.prompt[0]?.text).toContain("write the runbook");
++  });
+ 
+-    abort.abort(new Error("refresh cancelled"));
+-    resolveNewSession({
+-      sessionId: "late-catalog-probe-session",
+-      modes: null,
+-      models: null,
+-      configOptions: [],
++  test("returning null leaves the prompt untouched", async () => {
++    const { session, events, prompt, settled } = createHookTestSession({
++      transformPrompt: () => null,
+     });
+ 
+-    await expect(catalog).rejects.toThrow("refresh cancelled");
+-    expect(closeSession).toHaveBeenCalledWith({ sessionId: "late-catalog-probe-session" });
+-    expect(terminator.terminated).toContain(child);
++    await session.startTurn("hello", { clientMessageId: "msg-client-1" });
++
++    expect(prompt).toHaveBeenCalledWith({
++      sessionId: "session-1",
++      messageId: "msg-client-1",
++      prompt: [{ type: "text", text: "hello" }],
++    });
++    expect(submittedUserMessages(events)).toEqual([
++      expect.objectContaining({
++        item: expect.objectContaining({ type: "user_message", text: "hello" }),
++      }),
++    ]);
++
++    await settled;
+   });
+ 
+-  test("closes the native feature probe session before terminating its process", async () => {
+-    const terminator = new FakeTerminator();
+-    const child = createProbeChildStub();
+-    const closeSession = vi.fn().mockResolvedValue({});
++  test("throwing falls back to the original prompt and does not fail the turn", async () => {
++    const { session, events, prompt, settled } = createHookTestSession({
++      transformPrompt: () => {
++        throw new Error("transformPrompt exploded");
++      },
++    });
+ 
+-    class TestACPAgentClient extends ACPAgentClient {
+-      protected override async spawnProcess(): Promise<SpawnedACPProcess> {
+-        return {
+-          child,
+-          connection: {
+-            newSession: vi.fn().mockResolvedValue({
+-              sessionId: "feature-probe-session",
+-              modes: null,
+-              models: null,
+-              configOptions: [copilotAgentConfigOption("Probe Agent")],
+-            }),
+-            unstable_closeSession: closeSession,
+-          },
+-          initialize: { agentCapabilities: { sessionCapabilities: { close: {} } } },
+-        } as unknown as SpawnedACPProcess;
+-      }
+-    }
++    const { turnId } = await session.startTurn("hello", { clientMessageId: "msg-client-1" });
+ 
+-    const client = new TestACPAgentClient({
+-      provider: "copilot",
+-      logger: createTestLogger(),
+-      defaultCommand: ["copilot", "--acp"],
+-      defaultModes: [],
+-      configFeatureOptions: [COPILOT_AGENT_FEATURE_OPTION],
+-      terminateProcess: terminator.terminate,
++    expect(prompt).toHaveBeenCalledWith({
++      sessionId: "session-1",
++      messageId: "msg-client-1",
++      prompt: [{ type: "text", text: "hello" }],
+     });
+ 
+-    await client.listControls({ provider: "copilot", cwd: "/tmp/acp-features" });
++    await settled;
+ 
+-    expect(closeSession).toHaveBeenCalledWith({ sessionId: "feature-probe-session" });
+-    expect(terminator.terminated).toContain(child);
++    expect(events).toContainEqual(expect.objectContaining({ type: "turn_completed", turnId }));
++    expect(events.some((event) => event.type === "turn_failed")).toBe(false);
+   });
++});
+ 
+-  test("still terminates the probe when native session close fails", async () => {
+-    const terminator = new FakeTerminator();
+-    const child = createProbeChildStub();
++describe("ACP provider hook turn hold", () => {
++  test("interrupt() releases a turn that holdTurnWhile keeps open", async () => {
++    const signals: AbortSignal[] = [];
++    let markHeld!: () => void;
++    const held = new Promise<void>((resolve) => {
++      markHeld = resolve;
++    });
++    const neverSettles = new Promise<void>(() => {});
++    const events: AgentStreamEvent[] = [];
++    const prompt = vi.fn(async (): Promise<PromptResponse> => ({ stopReason: "end_turn" }));
++    const cancel = vi.fn(async () => {});
++    let settleTurn!: () => void;
++    const settled = new Promise<void>((resolve) => {
++      settleTurn = resolve;
++    });
  
 -    class TestACPAgentClient extends ACPAgentClient {
 -      protected override async spawnProcess(): Promise<SpawnedACPProcess> {
@@ -10209,42 +10271,56 @@ index c0d46ab..dd8e293 100644
 -          },
 -          initialize: { agentCapabilities: { sessionCapabilities: { close: {} } } },
 -        } as unknown as SpawnedACPProcess;
--      }
++    const session = createSessionWithConfig(
++      {},
++      createTestLogger(),
++      {},
++      {
++        holdTurnWhile: ({ signal }) => {
++          signals.push(signal);
++          markHeld();
++          return neverSettles;
++        },
++      },
++    );
++    asInternals<ACPSessionInternals>(session).sessionId = "session-1";
++    asInternals<ACPSessionInternals>(session).connection = {
++      prompt,
++      cancel,
++      signal: new AbortController().signal,
++    };
++    session.subscribe((event) => {
++      events.push(event);
++      if (
++        event.type === "turn_completed" ||
++        event.type === "turn_failed" ||
++        event.type === "turn_canceled"
++      ) {
++        settleTurn();
+       }
 -    }
-+    await session.startTurn("/goal write the runbook");
- 
+-
 -    const client = new TestACPAgentClient({
 -      provider: "claude-acp",
 -      logger: createTestLogger(),
 -      defaultCommand: ["claude", "--acp"],
 -      defaultModes: [],
 -      terminateProcess: terminator.terminate,
-+    const sent = prompt.mock.calls[0]?.[0] as { prompt: Array<{ text: string }> };
-+    expect(sent.prompt[0]?.text).not.toBe("/goal write the runbook");
-+    expect(sent.prompt[0]?.text).toContain("write the runbook");
-+  });
-+
-+  test("returning null leaves the prompt untouched", async () => {
-+    const { session, events, prompt, settled } = createHookTestSession({
-+      transformPrompt: () => null,
      });
  
 -    await client.fetchCatalog({ scope: "workspace", cwd: "/tmp/acp-models", force: false });
-+    await session.startTurn("hello", { clientMessageId: "msg-client-1" });
++    const { turnId } = await session.startTurn("hello");
++    await held;
  
 -    expect(terminator.terminated).toContain(child);
-+    expect(prompt).toHaveBeenCalledWith({
-+      sessionId: "session-1",
-+      messageId: "msg-client-1",
-+      prompt: [{ type: "text", text: "hello" }],
-+    });
-+    expect(submittedUserMessages(events)).toEqual([
-+      expect.objectContaining({
-+        item: expect.objectContaining({ type: "user_message", text: "hello" }),
-+      }),
-+    ]);
++    expect(asInternals<ACPSessionInternals>(session).activeForegroundTurnId).toBe(turnId);
++    expect(events.some((event) => event.type === "turn_completed")).toBe(false);
 +
++    await session.interrupt();
 +    await settled;
++
++    expect(asInternals<ACPSessionInternals>(session).activeForegroundTurnId).toBeNull();
++    expect(cancel).toHaveBeenCalledWith({ sessionId: "session-1" });
    });
  
 -  test("keeps a session visible and cleans up after its history load times out", async () => {
@@ -10253,11 +10329,15 @@ index c0d46ab..dd8e293 100644
 -      const terminator = new FakeTerminator();
 -      const child = createProbeChildStub();
 -      const loadSession = vi.fn(async () => await new Promise(() => undefined));
-+  test("throwing falls back to the original prompt and does not fail the turn", async () => {
-+    const { session, events, prompt, settled } = createHookTestSession({
-+      transformPrompt: () => {
-+        throw new Error("transformPrompt exploded");
-+      },
++  test("holdTurnWhile receives a signal that interrupt() aborts", async () => {
++    const signals: AbortSignal[] = [];
++    let markHeld!: () => void;
++    const held = new Promise<void>((resolve) => {
++      markHeld = resolve;
++    });
++    let releaseHold!: () => void;
++    const hold = new Promise<void>((resolve) => {
++      releaseHold = resolve;
 +    });
  
 -      class TestACPAgentClient extends ACPAgentClient {
@@ -10288,7 +10368,24 @@ index c0d46ab..dd8e293 100644
 -          } as unknown as SpawnedACPProcess;
 -        }
 -      }
-+    const { turnId } = await session.startTurn("hello", { clientMessageId: "msg-client-1" });
++    const session = createSessionWithConfig(
++      {},
++      createTestLogger(),
++      {},
++      {
++        holdTurnWhile: ({ signal }) => {
++          signals.push(signal);
++          markHeld();
++          return hold;
++        },
++      },
++    );
++    asInternals<ACPSessionInternals>(session).sessionId = "session-1";
++    asInternals<ACPSessionInternals>(session).connection = {
++      prompt: vi.fn(async (): Promise<PromptResponse> => ({ stopReason: "end_turn" })),
++      cancel: vi.fn(async () => {}),
++      signal: new AbortController().signal,
++    };
  
 -      const client = new TestACPAgentClient({
 -        provider: "claude-acp",
@@ -10299,14 +10396,12 @@ index c0d46ab..dd8e293 100644
 -      });
 -      const listing = client.listImportableSessions({ limit: 1 });
 -      await vi.waitFor(() => expect(loadSession).toHaveBeenCalledOnce());
-+    expect(prompt).toHaveBeenCalledWith({
-+      sessionId: "session-1",
-+      messageId: "msg-client-1",
-+      prompt: [{ type: "text", text: "hello" }],
-+    });
++    await session.startTurn("hello");
++    await held;
  
 -      await vi.advanceTimersByTimeAsync(30_000);
-+    await settled;
++    expect(signals.length).toBe(1);
++    expect(signals[0]?.aborted).toBe(false);
  
 -      await expect(listing).resolves.toEqual([
 -        {
@@ -10322,17 +10417,21 @@ index c0d46ab..dd8e293 100644
 -    } finally {
 -      vi.useRealTimers();
 -    }
-+    expect(events).toContainEqual(expect.objectContaining({ type: "turn_completed", turnId }));
-+    expect(events.some((event) => event.type === "turn_failed")).toBe(false);
++    await session.interrupt();
++
++    expect(signals[0]?.aborted).toBe(true);
++    releaseHold();
    });
- });
+-});
  
 -describe("ACP session/load invariant — cwd and mcpServers always passed", () => {
--  /**
+   /**
 -   * Shared factory: creates an ACPAgentSession subclass whose spawnProcess
 -   * returns stubbed ACP internals so tests can inspect connection method calls
 -   * without spawning real processes. Each call produces fresh vi.fn() stubs.
--   */
++   * Runs one turn whose prompt response is withheld until `emit` has had its
++   * chance to land, and reports what the hold was told about the turn's output.
+    */
 -  function makeTestSession(args: {
 -    capabilities?: AgentCapabilityFlags;
 -    handle: AgentPersistenceHandle;
@@ -10355,176 +10454,6 @@ index c0d46ab..dd8e293 100644
 -        models: null,
 -        configOptions: [],
 -      });
--
--    class TestSession extends ACPAgentSession {
--      protected override async spawnProcess(): Promise<SpawnedACPProcess> {
--        return {
--          child: createProbeChildStub(),
--          connection: {
--            prompt: vi.fn(),
--            loadSession,
--            unstable_resumeSession: unstableResumeSession,
--          } as unknown as ClientSideConnection,
--          initialize: { agentCapabilities: args.capabilities ?? {} },
--        } as SpawnedACPProcess;
--      }
--    }
-+describe("ACP provider hook turn hold", () => {
-+  test("interrupt() releases a turn that holdTurnWhile keeps open", async () => {
-+    const signals: AbortSignal[] = [];
-+    let markHeld!: () => void;
-+    const held = new Promise<void>((resolve) => {
-+      markHeld = resolve;
-+    });
-+    const neverSettles = new Promise<void>(() => {});
-+    const events: AgentStreamEvent[] = [];
-+    const prompt = vi.fn(async (): Promise<PromptResponse> => ({ stopReason: "end_turn" }));
-+    const cancel = vi.fn(async () => {});
-+    let settleTurn!: () => void;
-+    const settled = new Promise<void>((resolve) => {
-+      settleTurn = resolve;
-+    });
- 
--    // Pass handle through the typed constructor option (no private-field casts).
--    const session = new TestSession(
--      { provider: "claude-acp", cwd: "/tmp/paseo-acp-test" },
-+    const session = createSessionWithConfig(
-+      {},
-+      createTestLogger(),
-+      {},
-       {
--        provider: "claude-acp",
--        logger: createTestLogger(),
--        defaultCommand: ["claude", "--acp"],
--        defaultModes: [],
--        capabilities: {
--          supportsStreaming: true,
--          supportsSessionPersistence: true,
--          supportsDynamicModes: true,
--          supportsMcpServers: true,
--          supportsReasoningStream: true,
--          supportsToolInvocations: true,
--          ...args.capabilities,
-+        holdTurnWhile: ({ signal }) => {
-+          signals.push(signal);
-+          markHeld();
-+          return neverSettles;
-         },
--        handle: args.handle,
-       },
-     );
-+    asInternals<ACPSessionInternals>(session).sessionId = "session-1";
-+    asInternals<ACPSessionInternals>(session).connection = {
-+      prompt,
-+      cancel,
-+      signal: new AbortController().signal,
-+    };
-+    session.subscribe((event) => {
-+      events.push(event);
-+      if (
-+        event.type === "turn_completed" ||
-+        event.type === "turn_failed" ||
-+        event.type === "turn_canceled"
-+      ) {
-+        settleTurn();
-+      }
-+    });
- 
--    return { session, loadSession, unstableResumeSession };
--  }
-+    const { turnId } = await session.startTurn("hello");
-+    await held;
- 
--  test("loadSession is always called with sessionId, cwd, and mcpServers even when mcpServers is empty", async () => {
--    const { session, loadSession } = makeTestSession({
--      capabilities: { loadSession: true, supportsMcpServers: true },
--      handle: { sessionId: "session-1", provider: "claude-acp" },
--    });
-+    expect(asInternals<ACPSessionInternals>(session).activeForegroundTurnId).toBe(turnId);
-+    expect(events.some((event) => event.type === "turn_completed")).toBe(false);
- 
--    await session.initializeResumedSession();
-+    await session.interrupt();
-+    await settled;
- 
--    expect(loadSession).toHaveBeenCalledWith({
--      sessionId: "session-1",
--      cwd: "/tmp/paseo-acp-test",
--      mcpServers: [],
--    });
-+    expect(asInternals<ACPSessionInternals>(session).activeForegroundTurnId).toBeNull();
-+    expect(cancel).toHaveBeenCalledWith({ sessionId: "session-1" });
-   });
- 
--  test("preserves assistant message IDs from loadSession replay", async () => {
--    let session!: ACPAgentSession;
--    const loadSession = async () => {
--      await session.sessionUpdate({
--        sessionId: "session-1",
--        update: {
--          sessionUpdate: "agent_message_chunk",
--          messageId: "assistant-replay-1",
--          content: { type: "text", text: "Welcome back" },
--        } as SessionUpdate,
--      });
--      return {
--        sessionId: "session-1",
--        modes: null,
--        models: null,
--        configOptions: [],
--      };
-+  test("holdTurnWhile receives a signal that interrupt() aborts", async () => {
-+    const signals: AbortSignal[] = [];
-+    let markHeld!: () => void;
-+    const held = new Promise<void>((resolve) => {
-+      markHeld = resolve;
-+    });
-+    let releaseHold!: () => void;
-+    const hold = new Promise<void>((resolve) => {
-+      releaseHold = resolve;
-+    });
-+
-+    const session = createSessionWithConfig(
-+      {},
-+      createTestLogger(),
-+      {},
-+      {
-+        holdTurnWhile: ({ signal }) => {
-+          signals.push(signal);
-+          markHeld();
-+          return hold;
-+        },
-+      },
-+    );
-+    asInternals<ACPSessionInternals>(session).sessionId = "session-1";
-+    asInternals<ACPSessionInternals>(session).connection = {
-+      prompt: vi.fn(async (): Promise<PromptResponse> => ({ stopReason: "end_turn" })),
-+      cancel: vi.fn(async () => {}),
-+      signal: new AbortController().signal,
-     };
--    ({ session } = makeTestSession({
--      capabilities: { loadSession: true },
--      handle: { sessionId: "session-1", provider: "claude-acp" },
--      loadSession,
--    }));
- 
--    await session.initializeResumedSession();
-+    await session.startTurn("hello");
-+    await held;
-+
-+    expect(signals.length).toBe(1);
-+    expect(signals[0]?.aborted).toBe(false);
-+
-+    await session.interrupt();
-+
-+    expect(signals[0]?.aborted).toBe(true);
-+    releaseHold();
-+  });
-+
-+  /**
-+   * Runs one turn whose prompt response is withheld until `emit` has had its
-+   * chance to land, and reports what the hold was told about the turn's output.
-+   */
 +  async function collectHoldSawTimeline(update?: SessionUpdate): Promise<boolean[]> {
 +    const holds: boolean[] = [];
 +    let respondPrompt!: (response: PromptResponse) => void;
@@ -10544,29 +10473,28 @@ index c0d46ab..dd8e293 100644
 +      settleTurn = resolve;
 +    });
  
--    const history: AgentStreamEvent[] = [];
--    for await (const event of session.streamHistory()) {
--      history.push(event);
--    }
--    expect(history).toEqual([
+-    class TestSession extends ACPAgentSession {
+-      protected override async spawnProcess(): Promise<SpawnedACPProcess> {
+-        return {
+-          child: createProbeChildStub(),
+-          connection: {
+-            prompt: vi.fn(),
+-            loadSession,
+-            unstable_resumeSession: unstableResumeSession,
+-          } as unknown as ClientSideConnection,
+-          initialize: { agentCapabilities: args.capabilities ?? {} },
+-        } as SpawnedACPProcess;
 +    const session = createSessionWithConfig(
 +      {},
 +      createTestLogger(),
 +      {},
-       {
--        type: "timeline",
--        provider: "claude-acp",
--        item: {
--          type: "assistant_message",
--          text: "Welcome back",
--          messageId: "assistant-replay-1",
++      {
 +        holdTurnWhile: ({ sawTimeline }) => {
 +          holds.push(sawTimeline);
 +          markHeld();
 +          return hold;
-         },
-       },
--    ]);
++        },
++      },
 +    );
 +    asInternals<ACPSessionInternals>(session).sessionId = "session-1";
 +    asInternals<ACPSessionInternals>(session).connection = {
@@ -10581,16 +10509,19 @@ index c0d46ab..dd8e293 100644
 +        event.type === "turn_canceled"
 +      ) {
 +        settleTurn();
-+      }
+       }
 +    });
 +
 +    await session.startTurn("hello");
 +    if (update) {
 +      await session.sessionUpdate({ sessionId: "session-1", update });
-+    }
+     }
 +    respondPrompt({ stopReason: "end_turn" });
 +    await held;
-+
+ 
+-    // Pass handle through the typed constructor option (no private-field casts).
+-    const session = new TestSession(
+-      { provider: "claude-acp", cwd: "/tmp/paseo-acp-test" },
 +    releaseHold();
 +    await settled;
 +    return holds;
@@ -10600,39 +10531,8 @@ index c0d46ab..dd8e293 100644
 +    const holds = await collectHoldSawTimeline();
 +
 +    expect(holds).toEqual([false]);
-   });
- 
--  test("coalesces an ID-less text and image user message during loadSession replay", async () => {
--    let session!: ACPAgentSession;
--    const loadSession = async () => {
--      await session.sessionUpdate({
--        sessionId: "session-1",
--        update: {
--          sessionUpdate: "user_message_chunk",
--          content: { type: "text", text: "hey" },
--        } as SessionUpdate,
--      });
--      await session.sessionUpdate({
--        sessionId: "session-1",
--        update: {
--          sessionUpdate: "user_message_chunk",
--          content: { type: "image", data: "AA==", mimeType: "image/png" },
--        } as SessionUpdate,
--      });
--      await session.sessionUpdate({
--        sessionId: "session-1",
--        update: {
--          sessionUpdate: "agent_message_chunk",
--          messageId: "assistant-replay-1",
--          content: { type: "text", text: "Hello" },
--        } as SessionUpdate,
--      });
--      return {
--        sessionId: "session-1",
--        modes: null,
--        models: null,
--        configOptions: [],
--      };
++  });
++
 +  test("holdTurnWhile is told a turn already produced a timeline item", async () => {
 +    const holds = await collectHoldSawTimeline({
 +      sessionUpdate: "agent_message_chunk",
@@ -10683,12 +10583,7 @@ index c0d46ab..dd8e293 100644
 +      prompt,
 +      cancel,
 +      signal: new AbortController().signal,
-     };
--    ({ session } = makeTestSession({
--      capabilities: { loadSession: true },
--      handle: { sessionId: "session-1", provider: "test-acp" },
--      loadSession,
--    }));
++    };
 +    const events: AgentStreamEvent[] = [];
 +    session.subscribe((event) => events.push(event));
 +    asInternals<{ notifyProviderSessionReady(): void }>(session).notifyProviderSessionReady();
@@ -10715,8 +10610,7 @@ index c0d46ab..dd8e293 100644
 +      },
 +    };
 +  }
- 
--    await session.initializeResumedSession();
++
 +  function textPart(turnId: number, text: string): Record<string, unknown> {
 +    return {
 +      type: "context.append_loop_event",
@@ -10725,20 +10619,26 @@ index c0d46ab..dd8e293 100644
 +      time: Date.now(),
 +    };
 +  }
- 
--    const history: AgentStreamEvent[] = [];
--    for await (const event of session.streamHistory()) {
--      history.push(event);
--    }
--    expect(history).toEqual([
++
 +  function taskTurnStarted(turnId: number): Record<string, unknown>[] {
 +    const time = Date.now();
 +    return [
 +      { turnId, type: "agent.turn.started", time, kind: "event" },
        {
--        type: "timeline",
--        provider: session.provider,
--        item: { type: "user_message", text: "hey[image]" },
+-        provider: "claude-acp",
+-        logger: createTestLogger(),
+-        defaultCommand: ["claude", "--acp"],
+-        defaultModes: [],
+-        capabilities: {
+-          supportsStreaming: true,
+-          supportsSessionPersistence: true,
+-          supportsDynamicModes: true,
+-          supportsMcpServers: true,
+-          supportsReasoningStream: true,
+-          supportsToolInvocations: true,
+-          ...args.capabilities,
+-        },
+-        handle: args.handle,
 +        type: "turn.prompt",
 +        agentId: "main",
 +        input: [{ type: "text", text: "<notification />" }],
@@ -10746,9 +10646,11 @@ index c0d46ab..dd8e293 100644
 +        turnId,
 +        time,
        },
+-    );
 +    ];
 +  }
-+
+ 
+-    return { session, loadSession, unstableResumeSession };
 +  function assistantTexts(events: AgentStreamEvent[], turnId: string): string[] {
 +    return events.flatMap((event) =>
 +      event.type === "timeline" &&
@@ -10757,30 +10659,65 @@ index c0d46ab..dd8e293 100644
 +        ? [event.item.text]
 +        : [],
 +    );
-+  }
-+
+   }
+ 
+-  test("loadSession is always called with sessionId, cwd, and mcpServers even when mcpServers is empty", async () => {
+-    const { session, loadSession } = makeTestSession({
+-      capabilities: { loadSession: true, supportsMcpServers: true },
+-      handle: { sessionId: "session-1", provider: "claude-acp" },
+-    });
 +  function turnStartCount(events: AgentStreamEvent[]): number {
 +    return events.filter((event) => event.type === "turn_started").length;
 +  }
-+
+ 
+-    await session.initializeResumedSession();
 +  function turnCompletedCount(events: AgentStreamEvent[]): number {
 +    return events.filter((event) => event.type === "turn_completed").length;
 +  }
-+
+ 
+-    expect(loadSession).toHaveBeenCalledWith({
+-      sessionId: "session-1",
+-      cwd: "/tmp/paseo-acp-test",
+-      mcpServers: [],
 +  /** The text of each prompt the session sent to Kimi, in order. */
 +  function sentPromptTexts(prompt: ReturnType<typeof vi.fn>): string[] {
 +    return prompt.mock.calls.map((call) => {
 +      const request = call[0] as { prompt: Array<{ text?: string }> };
 +      return request.prompt.map((block) => block.text ?? "").join("");
-+    });
+     });
+-  });
 +  }
-+
+ 
+-  test("preserves assistant message IDs from loadSession replay", async () => {
+-    let session!: ACPAgentSession;
+-    const loadSession = async () => {
+-      await session.sessionUpdate({
+-        sessionId: "session-1",
+-        update: {
+-          sessionUpdate: "agent_message_chunk",
+-          messageId: "assistant-replay-1",
+-          content: { type: "text", text: "Welcome back" },
+-        } as SessionUpdate,
+-      });
+-      return {
+-        sessionId: "session-1",
+-        modes: null,
+-        models: null,
+-        configOptions: [],
+-      };
+-    };
+-    ({ session } = makeTestSession({
+-      capabilities: { loadSession: true },
+-      handle: { sessionId: "session-1", provider: "claude-acp" },
+-      loadSession,
+-    }));
 +  function userMessageTexts(events: AgentStreamEvent[]): string[] {
 +    return events.flatMap((event) =>
 +      event.type === "timeline" && event.item.type === "user_message" ? [event.item.text] : [],
 +    );
 +  }
-+
+ 
+-    await session.initializeResumedSession();
 +  /** A prompt that stays in flight until the test releases it. */
 +  function gatedPrompt(): {
 +    response: Promise<{ stopReason: "end_turn" | "cancelled" }>;
@@ -10792,7 +10729,12 @@ index c0d46ab..dd8e293 100644
 +    });
 +    return { response, release: (stopReason = "end_turn") => resolve({ stopReason }) };
 +  }
-+
+ 
+-    const history: AgentStreamEvent[] = [];
+-    for await (const event of session.streamHistory()) {
+-      history.push(event);
+-    }
+-    expect(history).toEqual([
 +  /** The records Kimi writes for a prompt Paseo sent that it runs to completion. */
 +  function promptRun(turnId: number, text: string): Record<string, unknown>[] {
 +    const promptId = `msg_${turnId}`;
@@ -10801,10 +10743,10 @@ index c0d46ab..dd8e293 100644
 +      { turnId, type: "agent.turn.started", time, kind: "event" },
        {
 -        type: "timeline",
--        provider: session.provider,
+-        provider: "claude-acp",
 -        item: {
 -          type: "assistant_message",
--          text: "Hello",
+-          text: "Welcome back",
 -          messageId: "assistant-replay-1",
 -        },
 +        type: "turn.prompt",
@@ -10823,6 +10765,85 @@ index c0d46ab..dd8e293 100644
 +      { type: "prompt.completed", agentId: "main", promptId, time: Date.now() },
 +    ];
 +  }
+ 
+-  test("coalesces an ID-less text and image user message during loadSession replay", async () => {
+-    let session!: ACPAgentSession;
+-    const loadSession = async () => {
+-      await session.sessionUpdate({
+-        sessionId: "session-1",
+-        update: {
+-          sessionUpdate: "user_message_chunk",
+-          content: { type: "text", text: "hey" },
+-        } as SessionUpdate,
+-      });
+-      await session.sessionUpdate({
+-        sessionId: "session-1",
+-        update: {
+-          sessionUpdate: "user_message_chunk",
+-          content: { type: "image", data: "AA==", mimeType: "image/png" },
+-        } as SessionUpdate,
+-      });
+-      await session.sessionUpdate({
+-        sessionId: "session-1",
+-        update: {
+-          sessionUpdate: "agent_message_chunk",
+-          messageId: "assistant-replay-1",
+-          content: { type: "text", text: "Hello" },
+-        } as SessionUpdate,
++  test("shows a turn Kimi starts on its own while Paseo is idle", async () => {
++    const harness = await createKimiLogHarness();
++    try {
++      await harness.append(...taskTurnStarted(1));
++      const started = await harness.waitFor((event) => event.type === "turn_started");
++      const turnId = started.type === "turn_started" ? started.turnId! : "";
++      expect(turnId).toMatch(/^kimi-turn-/);
++
++      await harness.append(textPart(1, "TASK_TURN_DONE"), {
++        turnId: 1,
++        outcome: "done",
++        type: "agent.turn.ended",
++        time: Date.now(),
+       });
+-      return {
+-        sessionId: "session-1",
+-        modes: null,
+-        models: null,
+-        configOptions: [],
+-      };
+-    };
+-    ({ session } = makeTestSession({
+-      capabilities: { loadSession: true },
+-      handle: { sessionId: "session-1", provider: "test-acp" },
+-      loadSession,
+-    }));
+-
+-    await session.initializeResumedSession();
++      await harness.waitFor((event) => event.type === "turn_completed" && event.turnId === turnId);
+ 
+-    const history: AgentStreamEvent[] = [];
+-    for await (const event of session.streamHistory()) {
+-      history.push(event);
++      expect(assistantTexts(harness.events, turnId)).toEqual(["TASK_TURN_DONE"]);
++    } finally {
++      await harness.dispose();
+     }
+-    expect(history).toEqual([
+-      {
+-        type: "timeline",
+-        provider: session.provider,
+-        item: { type: "user_message", text: "hey[image]" },
+-      },
+-      {
+-        type: "timeline",
+-        provider: session.provider,
+-        item: {
+-          type: "assistant_message",
+-          text: "Hello",
+-          messageId: "assistant-replay-1",
+-        },
+-      },
+-    ]);
+   });
  
 -  test("assigns stable fallback IDs to ID-less assistant messages during loadSession replay", async () => {
 -    let session!: ACPAgentSession;
@@ -10849,20 +10870,7 @@ index c0d46ab..dd8e293 100644
 -          sessionUpdate: "agent_message_chunk",
 -          content: { type: "text", text: "Loaded second response" },
 -        } as SessionUpdate,
-+  test("shows a turn Kimi starts on its own while Paseo is idle", async () => {
-+    const harness = await createKimiLogHarness();
-+    try {
-+      await harness.append(...taskTurnStarted(1));
-+      const started = await harness.waitFor((event) => event.type === "turn_started");
-+      const turnId = started.type === "turn_started" ? started.turnId! : "";
-+      expect(turnId).toMatch(/^kimi-turn-/);
-+
-+      await harness.append(textPart(1, "TASK_TURN_DONE"), {
-+        turnId: 1,
-+        outcome: "done",
-+        type: "agent.turn.ended",
-+        time: Date.now(),
-       });
+-      });
 -      return {
 -        sessionId: "session-1",
 -        modes: null,
@@ -10875,31 +10883,6 @@ index c0d46ab..dd8e293 100644
 -      handle: { sessionId: "session-1", provider: "claude-acp" },
 -      loadSession,
 -    }));
-+      await harness.waitFor((event) => event.type === "turn_completed" && event.turnId === turnId);
- 
--    await session.initializeResumedSession();
--
--    const assistantMessages: Array<{ text: string; messageId?: string }> = [];
--    for await (const event of session.streamHistory()) {
--      if (event.type === "timeline" && event.item.type === "assistant_message") {
--        assistantMessages.push(event.item);
--      }
-+      expect(assistantTexts(harness.events, turnId)).toEqual(["TASK_TURN_DONE"]);
-+    } finally {
-+      await harness.dispose();
-     }
--    expect(assistantMessages).toHaveLength(3);
--    expect(assistantMessages[0].messageId).toEqual(expect.any(String));
--    expect(assistantMessages[1].messageId).toBe(assistantMessages[0].messageId);
--    expect(assistantMessages[2].messageId).toEqual(expect.any(String));
--    expect(assistantMessages[2].messageId).not.toBe(assistantMessages[0].messageId);
-   });
- 
--  test("loadSession is always called with mcpServers even when supportsMcpServers is false", async () => {
--    const { session, loadSession } = makeTestSession({
--      capabilities: { loadSession: true, supportsMcpServers: false },
--      handle: { sessionId: "session-1", provider: "claude-acp" },
--    });
 +  test("holds a prompt Kimi queued until it has run, and shows its output", async () => {
 +    const harness = await createKimiLogHarness();
 +    try {
@@ -10944,12 +10927,11 @@ index c0d46ab..dd8e293 100644
 +          event.turnId === turnId,
 +      );
  
--    // Even with supportsMcpServers=false, mcpServers: [] must still be passed
--    expect(loadSession).toHaveBeenCalledWith({
--      sessionId: "session-1",
--      cwd: "/tmp/paseo-acp-test",
--      mcpServers: [],
--    });
+-    const assistantMessages: Array<{ text: string; messageId?: string }> = [];
+-    for await (const event of session.streamHistory()) {
+-      if (event.type === "timeline" && event.item.type === "assistant_message") {
+-        assistantMessages.push(event.item);
+-      }
 +      expect(harness.events).toContainEqual(
 +        expect.objectContaining({ type: "turn_completed", turnId }),
 +      );
@@ -10957,12 +10939,17 @@ index c0d46ab..dd8e293 100644
 +      expect(assistantTexts(harness.events, turnId)).toEqual(["TASK_TURN_DONE", "PONG-QUEUED"]);
 +    } finally {
 +      await harness.dispose();
-+    }
+     }
+-    expect(assistantMessages).toHaveLength(3);
+-    expect(assistantMessages[0].messageId).toEqual(expect.any(String));
+-    expect(assistantMessages[1].messageId).toBe(assistantMessages[0].messageId);
+-    expect(assistantMessages[2].messageId).toEqual(expect.any(String));
+-    expect(assistantMessages[2].messageId).not.toBe(assistantMessages[0].messageId);
    });
  
--  test("unstable_resumeSession is always called with sessionId, cwd, and mcpServers", async () => {
--    const { session, unstableResumeSession } = makeTestSession({
--      capabilities: { sessionCapabilities: { resume: {} } },
+-  test("loadSession is always called with mcpServers even when supportsMcpServers is false", async () => {
+-    const { session, loadSession } = makeTestSession({
+-      capabilities: { loadSession: true, supportsMcpServers: false },
 -      handle: { sessionId: "session-1", provider: "claude-acp" },
 -    });
 -
@@ -10977,7 +10964,8 @@ index c0d46ab..dd8e293 100644
 +          event.turnId === turnId,
 +      );
  
--    expect(unstableResumeSession).toHaveBeenCalledWith({
+-    // Even with supportsMcpServers=false, mcpServers: [] must still be passed
+-    expect(loadSession).toHaveBeenCalledWith({
 -      sessionId: "session-1",
 -      cwd: "/tmp/paseo-acp-test",
 -      mcpServers: [],
@@ -10993,8 +10981,42 @@ index c0d46ab..dd8e293 100644
 +      await harness.dispose();
 +    }
    });
--});
  
+-  test("unstable_resumeSession is always called with sessionId, cwd, and mcpServers", async () => {
+-    const { session, unstableResumeSession } = makeTestSession({
+-      capabilities: { sessionCapabilities: { resume: {} } },
+-      handle: { sessionId: "session-1", provider: "claude-acp" },
+-    });
+-
+-    await session.initializeResumedSession();
++  test("settles a /compact whose only output is the compaction Kimi ran", async () => {
++    const harness = await createKimiLogHarness({ lateTimelineGraceMs: 1_000 });
++    try {
++      const { turnId } = await harness.session.startTurn("/compact");
++      const time = Date.now();
++      await harness.append(
++        { type: "full_compaction.begin", source: "manual", time },
++        { type: "full_compaction.complete", time: time + 1 },
++      );
++      const terminal = await harness.waitFor(
++        (event) =>
++          (event.type === "turn_completed" || event.type === "turn_failed") &&
++          event.turnId === turnId,
++      );
+ 
+-    expect(unstableResumeSession).toHaveBeenCalledWith({
+-      sessionId: "session-1",
+-      cwd: "/tmp/paseo-acp-test",
+-      mcpServers: [],
+-    });
++      expect(terminal.type).toBe("turn_completed");
++      expect(harness.events.some((event) => event.type === "turn_failed")).toBe(false);
++    } finally {
++      await harness.dispose();
++    }
+   });
+-});
+-
 -const SILENT_CLOSE_ACP_AGENT = `
 -import { readFileSync, writeFileSync } from "node:fs";
 -import { Readable, Writable } from "node:stream";
@@ -11020,20 +11042,6 @@ index c0d46ab..dd8e293 100644
 -  ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)),
 -);
 -`;
-+  test("settles a /compact whose only output is the compaction Kimi ran", async () => {
-+    const harness = await createKimiLogHarness({ lateTimelineGraceMs: 1_000 });
-+    try {
-+      const { turnId } = await harness.session.startTurn("/compact");
-+      const time = Date.now();
-+      await harness.append(
-+        { type: "full_compaction.begin", source: "manual", time },
-+        { type: "full_compaction.complete", time: time + 1 },
-+      );
-+      const terminal = await harness.waitFor(
-+        (event) =>
-+          (event.type === "turn_completed" || event.type === "turn_failed") &&
-+          event.turnId === turnId,
-+      );
  
 -function isProcessAlive(pid: number): boolean {
 -  try {
@@ -11043,17 +11051,6 @@ index c0d46ab..dd8e293 100644
 -    return false;
 -  }
 -}
-+      expect(terminal.type).toBe("turn_completed");
-+      expect(harness.events.some((event) => event.type === "turn_failed")).toBe(false);
-+    } finally {
-+      await harness.dispose();
-+    }
-+  });
- 
--async function settlesWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean> {
--  let timer: NodeJS.Timeout | undefined;
--  const timedOut = new Promise<false>((resolve) => {
--    timer = setTimeout(() => resolve(false), timeoutMs);
 +  test("reports an interrupt during a held turn as a cancellation", async () => {
 +    const harness = await createKimiLogHarness();
 +    try {
@@ -11070,7 +11067,11 @@ index c0d46ab..dd8e293 100644
 +            event.type === "turn_canceled") &&
 +          event.turnId === turnId,
 +      );
-+
+ 
+-async function settlesWithin(promise: Promise<unknown>, timeoutMs: number): Promise<boolean> {
+-  let timer: NodeJS.Timeout | undefined;
+-  const timedOut = new Promise<false>((resolve) => {
+-    timer = setTimeout(() => resolve(false), timeoutMs);
 +      expect(terminal).toMatchObject({ type: "turn_canceled" });
 +      expect(harness.cancel).toHaveBeenCalledTimes(1);
 +    } finally {
@@ -11743,12 +11744,12 @@ index c0d46ab..dd8e293 100644
 +        value: "standard",
 +        label: "Standard",
 +        description: undefined,
-+      },
+       },
 +      {
 +        value: "redteam",
 +        label: "Red Team",
 +        description: undefined,
-       },
++      },
 +    ]);
 +  });
 +
@@ -11991,7 +11992,14 @@ index c0d46ab..dd8e293 100644
 +          options: [{ label: "Tag 1" }, { label: "Tag 2" }],
 +          multiSelect: true,
 +          allowOther: true,
-+        },
+         },
+-      ]);
+-      expect(closed).toBe(true);
+-    } finally {
+-      await cleanup.close();
+-      await session.close();
+-      await rm(dir, { recursive: true, force: true });
+-    }
 +      ],
 +    });
 +
@@ -12014,14 +12022,7 @@ index c0d46ab..dd8e293 100644
 +            "Pick a page?": "Custom page URL",
 +            "Pick tags?": "Tag 1, Custom tag",
 +          },
-         },
--      ]);
--      expect(closed).toBe(true);
--    } finally {
--      await cleanup.close();
--      await session.close();
--      await rm(dir, { recursive: true, force: true });
--    }
++        },
 +      },
 +      _meta: {
 +        answers: {
@@ -12543,7 +12544,7 @@ index c0d46ab..dd8e293 100644
  });
  
 diff --git a/packages/server/src/server/agent/providers/acp-agent.ts b/packages/server/src/server/agent/providers/acp-agent.ts
-index f23eec1..8dc799a 100644
+index abfa8aa..6dbdbcb 100644
 --- a/packages/server/src/server/agent/providers/acp-agent.ts
 +++ b/packages/server/src/server/agent/providers/acp-agent.ts
 @@ -22,11 +22,12 @@ import type {
@@ -12683,8 +12684,8 @@ index f23eec1..8dc799a 100644
  const ACP_PROBE_CLOSE_TIMEOUT_MS = 2_000;
  // Archive and delete await close(). The ACP SDK does not reject a pending
  // request when the provider never answers, so these calls must be bounded
-@@ -346,6 +414,47 @@ const ACP_CLOSE_REQUEST_TIMEOUT_MS = 2_000;
- const ACP_DISCONNECT_EXIT_GRACE_MS = 1_000;
+@@ -348,6 +416,47 @@ const ACP_INTERRUPT_GRACE_MS = 10_000;
+ const ACP_INTERRUPT_KILL_GRACE_MS = 2_000;
  const ACP_IMPORT_HISTORY_LOAD_TIMEOUT_MS = 30_000;
  const ACP_IMPORT_HISTORY_BUDGET_MS = 60_000;
 +/**
@@ -12731,7 +12732,7 @@ index f23eec1..8dc799a 100644
  
  /**
   * An ACP agent publishes its slash-command inventory incrementally. Wait this
-@@ -486,6 +595,205 @@ export type ACPCatalogModelResolver = (
+@@ -488,6 +597,205 @@ export type ACPCatalogModelResolver = (
    context: ACPCatalogModelResolverContext,
  ) => Promise<AgentModelDefinition[]>;
  
@@ -12937,7 +12938,7 @@ index f23eec1..8dc799a 100644
  interface ACPAgentClientOptions {
    provider: string;
    // Provider id usage sources match a session against; ACP sessions without one report no usage.
-@@ -501,6 +809,10 @@ interface ACPAgentClientOptions {
+@@ -503,6 +811,10 @@ interface ACPAgentClientOptions {
    configFeatureOptions?: ACPConfigFeatureOption[];
    clientCapabilities?: ACPClientCapabilities;
    clientCapabilityMeta?: ACPClientCapabilityMeta;
@@ -12948,10 +12949,10 @@ index f23eec1..8dc799a 100644
    modeIdTransformer?: (modeId: string) => string | null;
    toolSnapshotTransformer?: (snapshot: ACPToolSnapshot) => ACPToolSnapshot;
    providerModeWriter?: (
-@@ -516,7 +828,21 @@ interface ACPAgentClientOptions {
-   extensionCommandsParser?: ACPExtensionCommandsParser;
-   waitForInitialCommands?: boolean;
+@@ -520,7 +832,21 @@ interface ACPAgentClientOptions {
    initialCommandsWaitTimeoutMs?: number;
+   interruptGraceMs?: number;
+   interruptKillGraceMs?: number;
 +  postLoadReplayQuietMs?: number;
    terminateProcess?: ProcessTerminator;
 +  providerHooks?: ACPProviderHooks;
@@ -12970,7 +12971,7 @@ index f23eec1..8dc799a 100644
    now?: () => number;
  }
  
-@@ -533,6 +859,10 @@ interface ACPAgentSessionOptions {
+@@ -537,6 +863,10 @@ interface ACPAgentSessionOptions {
    configFeatureOptions?: ACPConfigFeatureOption[];
    clientCapabilities?: ACPClientCapabilities;
    clientCapabilityMeta?: ACPClientCapabilityMeta;
@@ -12981,10 +12982,10 @@ index f23eec1..8dc799a 100644
    modeIdTransformer?: (modeId: string) => string | null;
    toolSnapshotTransformer?: (snapshot: ACPToolSnapshot) => ACPToolSnapshot;
    providerModeWriter?: (
-@@ -555,7 +885,11 @@ interface ACPAgentSessionOptions {
-   wrap?: AgentLaunchContext["wrap"];
-   waitForInitialCommands?: boolean;
+@@ -561,7 +891,11 @@ interface ACPAgentSessionOptions {
    initialCommandsWaitTimeoutMs?: number;
+   interruptGraceMs?: number;
+   interruptKillGraceMs?: number;
 +  lateTimelineGraceMs?: number;
 +  postLoadReplayQuietMs?: number;
    terminateProcess?: ProcessTerminator;
@@ -12993,7 +12994,7 @@ index f23eec1..8dc799a 100644
  }
  
  export interface SpawnedACPProcess {
-@@ -654,6 +988,13 @@ class ACPImportHistoryCollector {
+@@ -660,6 +994,13 @@ class ACPImportHistoryCollector {
  export interface ACPToolSnapshot {
    toolCallId: string;
    title: string;
@@ -13007,7 +13008,7 @@ index f23eec1..8dc799a 100644
    kind?: ToolKind | null;
    status?: ToolCallStatus | null;
    content?: ToolCallContent[] | null;
-@@ -671,6 +1012,32 @@ interface PendingPermission {
+@@ -677,6 +1018,32 @@ interface PendingPermission {
    toolCallId: string;
  }
  
@@ -13040,7 +13041,7 @@ index f23eec1..8dc799a 100644
  interface PendingUserMessage {
    text: string;
    messageId?: string;
-@@ -688,6 +1055,8 @@ interface TerminalEntry {
+@@ -694,6 +1061,8 @@ interface TerminalEntry {
    id: string;
    child: ChildProcess;
    output: string;
@@ -13049,7 +13050,7 @@ index f23eec1..8dc799a 100644
    truncated: boolean;
    outputByteLimit: number | null;
    exit: TerminalExit | null;
-@@ -1086,6 +1455,10 @@ export class ACPAgentClient implements AgentClient {
+@@ -1092,6 +1461,10 @@ export class ACPAgentClient implements AgentClient {
    private readonly configFeatureOptions: ACPConfigFeatureOption[];
    private readonly clientCapabilities?: ACPClientCapabilities;
    private readonly clientCapabilityMeta?: ACPClientCapabilityMeta;
@@ -13060,10 +13061,10 @@ index f23eec1..8dc799a 100644
    private readonly modeIdTransformer?: (modeId: string) => string | null;
    private readonly toolSnapshotTransformer?: (snapshot: ACPToolSnapshot) => ACPToolSnapshot;
    private readonly providerModeWriter?: (
-@@ -1101,8 +1474,20 @@ export class ACPAgentClient implements AgentClient {
-   ) => Promise<void>;
-   private readonly waitForInitialCommands: boolean;
+@@ -1109,8 +1482,20 @@ export class ACPAgentClient implements AgentClient {
    private readonly initialCommandsWaitTimeoutMs: number;
+   private readonly interruptGraceMs?: number;
+   private readonly interruptKillGraceMs?: number;
 +  private readonly postLoadReplayQuietMs: number;
    private readonly extensionCommandsParser?: ACPExtensionCommandsParser;
 +  private readonly providerHooks?: ACPProviderHooks;
@@ -13081,7 +13082,7 @@ index f23eec1..8dc799a 100644
    private readonly now: () => number;
    protected readonly terminateProcess: ProcessTerminator;
  
-@@ -1125,6 +1510,10 @@ export class ACPAgentClient implements AgentClient {
+@@ -1133,6 +1518,10 @@ export class ACPAgentClient implements AgentClient {
      this.configFeatureOptions = options.configFeatureOptions ?? [];
      this.clientCapabilities = options.clientCapabilities;
      this.clientCapabilityMeta = options.clientCapabilityMeta;
@@ -13092,10 +13093,10 @@ index f23eec1..8dc799a 100644
      this.modeIdTransformer = options.modeIdTransformer;
      this.toolSnapshotTransformer = options.toolSnapshotTransformer;
      this.providerModeWriter = options.providerModeWriter;
-@@ -1132,10 +1521,20 @@ export class ACPAgentClient implements AgentClient {
-     this.thinkingOptionWriter = options.thinkingOptionWriter;
-     this.waitForInitialCommands = options.waitForInitialCommands ?? false;
+@@ -1142,10 +1531,20 @@ export class ACPAgentClient implements AgentClient {
      this.initialCommandsWaitTimeoutMs = options.initialCommandsWaitTimeoutMs ?? 1500;
+     this.interruptGraceMs = options.interruptGraceMs;
+     this.interruptKillGraceMs = options.interruptKillGraceMs;
 +    this.postLoadReplayQuietMs = options.postLoadReplayQuietMs ?? 0;
      this.extensionCommandsParser = options.extensionCommandsParser;
 +    this.providerHooks = options.providerHooks;
@@ -13113,7 +13114,7 @@ index f23eec1..8dc799a 100644
    async createSession(
      config: AgentSessionConfig,
      launchContext?: AgentLaunchContext,
-@@ -1150,14 +1549,22 @@ export class ACPAgentClient implements AgentClient {
+@@ -1160,14 +1559,22 @@ export class ACPAgentClient implements AgentClient {
          usageProvider: this.usageProvider,
          logger: this.logger,
          runtimeSettings: this.runtimeSettings,
@@ -13138,16 +13139,16 @@ index f23eec1..8dc799a 100644
          modeIdTransformer: this.modeIdTransformer,
          toolSnapshotTransformer: this.toolSnapshotTransformer,
          providerModeWriter: this.providerModeWriter,
-@@ -1175,6 +1582,8 @@ export class ACPAgentClient implements AgentClient {
-         extensionCommandsParser: this.extensionCommandsParser,
-         waitForInitialCommands: this.waitForInitialCommands,
-         initialCommandsWaitTimeoutMs: this.initialCommandsWaitTimeoutMs,
+@@ -1188,6 +1595,8 @@ export class ACPAgentClient implements AgentClient {
+         interruptGraceMs: this.interruptGraceMs,
+         interruptKillGraceMs: this.interruptKillGraceMs,
+         terminateProcess: this.terminateProcess,
 +        postLoadReplayQuietMs: this.postLoadReplayQuietMs,
 +        providerHooks: this.providerHooks,
        },
      );
      await session.initializeNewSession();
-@@ -1209,14 +1618,22 @@ export class ACPAgentClient implements AgentClient {
+@@ -1222,14 +1631,22 @@ export class ACPAgentClient implements AgentClient {
        usageProvider: this.usageProvider,
        logger: this.logger,
        runtimeSettings: this.runtimeSettings,
@@ -13172,10 +13173,10 @@ index f23eec1..8dc799a 100644
        modeIdTransformer: this.modeIdTransformer,
        toolSnapshotTransformer: this.toolSnapshotTransformer,
        providerModeWriter: this.providerModeWriter,
-@@ -1236,70 +1653,38 @@ export class ACPAgentClient implements AgentClient {
-       extensionCommandsParser: this.extensionCommandsParser,
-       waitForInitialCommands: this.waitForInitialCommands,
-       initialCommandsWaitTimeoutMs: this.initialCommandsWaitTimeoutMs,
+@@ -1252,70 +1669,38 @@ export class ACPAgentClient implements AgentClient {
+       interruptGraceMs: this.interruptGraceMs,
+       interruptKillGraceMs: this.interruptKillGraceMs,
+       terminateProcess: this.terminateProcess,
 +      postLoadReplayQuietMs: this.postLoadReplayQuietMs,
 +      providerHooks: this.providerHooks,
      });
@@ -13262,7 +13263,7 @@ index f23eec1..8dc799a 100644
        const transformed = this.transformSessionResponse(response);
        const derivedModels = deriveModelDefinitionsFromACP(
          this.provider,
-@@ -1309,9 +1694,9 @@ export class ACPAgentClient implements AgentClient {
+@@ -1325,9 +1710,9 @@ export class ACPAgentClient implements AgentClient {
        const models = this.catalogModelResolver
          ? await runProviderRefreshActivity(context, "catalog.resolve", () =>
              raceProviderRefreshAbort(
@@ -13274,7 +13275,7 @@ index f23eec1..8dc799a 100644
                  sessionId: response.sessionId,
                  models: derivedModels,
                  configOptions: transformed.configOptions,
-@@ -1332,47 +1717,280 @@ export class ACPAgentClient implements AgentClient {
+@@ -1348,47 +1733,280 @@ export class ACPAgentClient implements AgentClient {
          transformed.configOptions,
        );
        return {
@@ -13585,7 +13586,7 @@ index f23eec1..8dc799a 100644
      }
    }
  
-@@ -1559,7 +2177,10 @@ export class ACPAgentClient implements AgentClient {
+@@ -1575,7 +2193,10 @@ export class ACPAgentClient implements AgentClient {
      });
    }
  
@@ -13597,7 +13598,7 @@ index f23eec1..8dc799a 100644
      const env = createProviderEnv({ runtimeSettings: this.runtimeSettings });
      const sortedEnv = Object.entries(env).sort(([a], [b]) => a.localeCompare(b));
      let command: string;
-@@ -1677,7 +2298,7 @@ export class ACPAgentClient implements AgentClient {
+@@ -1693,7 +2314,7 @@ export class ACPAgentClient implements AgentClient {
          this.initializeTransport(
            spawned,
            options?.initializeTimeoutMs,
@@ -13606,7 +13607,7 @@ index f23eec1..8dc799a 100644
          ),
        );
        const initializedProbe: ACPProbeProcess = {
-@@ -1812,6 +2433,12 @@ export class ACPAgentClient implements AgentClient {
+@@ -1828,6 +2449,12 @@ export class ACPAgentClient implements AgentClient {
        async createTerminal() {
          throw new Error("ACP model probe does not support terminal execution");
        },
@@ -13619,7 +13620,7 @@ index f23eec1..8dc799a 100644
      };
    }
  
-@@ -1996,6 +2623,19 @@ export class ACPAgentClient implements AgentClient {
+@@ -2012,6 +2639,19 @@ export class ACPAgentClient implements AgentClient {
    }
  }
  
@@ -13639,7 +13640,7 @@ index f23eec1..8dc799a 100644
  export class ACPAgentSession implements AgentSession, ACPClient {
    readonly provider: string;
    readonly capabilities: AgentCapabilityFlags;
-@@ -2015,6 +2655,10 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2031,6 +2671,10 @@ export class ACPAgentSession implements AgentSession, ACPClient {
    private readonly configuredModelIds: ReadonlySet<string>;
    private readonly clientCapabilities?: ACPClientCapabilities;
    private readonly clientCapabilityMeta?: ACPClientCapabilityMeta;
@@ -13650,7 +13651,7 @@ index f23eec1..8dc799a 100644
    private readonly modeIdTransformer?: (modeId: string) => string | null;
    private readonly toolSnapshotTransformer?: (snapshot: ACPToolSnapshot) => ACPToolSnapshot;
    private readonly providerModeWriter?: (
-@@ -2036,9 +2680,11 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2052,9 +2696,11 @@ export class ACPAgentSession implements AgentSession, ACPClient {
    private readonly harnessEnvironment: Record<string, string>;
    private readonly subscribers = new Set<(event: AgentStreamEvent) => void>();
    private readonly pendingPermissions = new Map<string, PendingPermission>();
@@ -13662,7 +13663,7 @@ index f23eec1..8dc799a 100644
    private readonly terminalEntries = new Map<string, TerminalEntry>();
    private readonly persistedHistory: AgentTimelineItem[] = [];
    private readonly initialHandle?: AgentPersistenceHandle;
-@@ -2048,6 +2694,8 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2064,6 +2710,8 @@ export class ACPAgentSession implements AgentSession, ACPClient {
    private child: ChildProcessWithoutNullStreams | null = null;
    private connection: ClientSideConnection | null = null;
    private agentCapabilities: ACPAgentCapabilities | null = null;
@@ -13671,7 +13672,7 @@ index f23eec1..8dc799a 100644
    private sessionId: string | null = null;
    private readonly earlySessionUpdates: SessionNotification[] = [];
    private currentMode: string | null = null;
-@@ -2069,14 +2717,63 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2085,7 +2733,22 @@ export class ACPAgentSession implements AgentSession, ACPClient {
    private commandsReadySettled = false;
    private waitForInitialCommands: boolean;
    private initialCommandsWaitTimeoutMs: number;
@@ -13693,6 +13694,11 @@ index f23eec1..8dc799a 100644
 +  private providerSessionCleanup: (() => void) | null = null;
    private currentTurnUsage: AgentUsage | undefined;
    private activeForegroundTurnId: string | null = null;
+   private activeTurn: {
+@@ -2096,11 +2759,45 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+   private activeInterrupt: Promise<void> | null = null;
+   private retiringForInterrupt = false;
+   private retiredAfterInterrupt = false;
 +  /** Latest prompt/steer sequence within the active foreground turn so yielded RPCs exit quietly. */
 +  private activeTurnLatestPromptSeq = 0;
 +  /** Count of in-flight `sendQueuedPrompt` requests to prevent concurrent prompt collisions. */
@@ -13733,9 +13739,9 @@ index f23eec1..8dc799a 100644
 +  private lastReplayUpdateAt: number | null = null;
 +  private readonly postLoadReplayQuietMs: number;
    private bootstrapThreadEventPending = false;
-   private readonly terminateProcess: ProcessTerminator;
- 
-@@ -2095,6 +2792,10 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+   private readonly interruptGraceMs: number;
+   private readonly interruptKillGraceMs: number;
+@@ -2123,6 +2820,10 @@ export class ACPAgentSession implements AgentSession, ACPClient {
      this.configuredModelIds = new Set(options.configuredModelIds);
      this.clientCapabilities = options.clientCapabilities;
      this.clientCapabilityMeta = options.clientCapabilityMeta;
@@ -13746,7 +13752,7 @@ index f23eec1..8dc799a 100644
      this.modeIdTransformer = options.modeIdTransformer;
      this.toolSnapshotTransformer = options.toolSnapshotTransformer;
      this.providerModeWriter = options.providerModeWriter;
-@@ -2118,7 +2819,19 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2146,7 +2847,19 @@ export class ACPAgentSession implements AgentSession, ACPClient {
      this.currentTitle = config.title ?? null;
      this.waitForInitialCommands = options.waitForInitialCommands ?? false;
      this.initialCommandsWaitTimeoutMs = options.initialCommandsWaitTimeoutMs ?? 1500;
@@ -13766,7 +13772,7 @@ index f23eec1..8dc799a 100644
    }
  
    get id(): string | null {
-@@ -2141,11 +2854,14 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2169,11 +2882,14 @@ export class ACPAgentSession implements AgentSession, ACPClient {
        this.child = spawned.child;
        this.connection = spawned.connection;
        this.agentCapabilities = spawned.initialize.agentCapabilities ?? null;
@@ -13781,7 +13787,7 @@ index f23eec1..8dc799a 100644
          }),
        );
        this.sessionId = response.sessionId;
-@@ -2155,6 +2871,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2183,6 +2899,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
          await this.sessionUpdate(update);
        }
        await this.applyConfiguredOverrides();
@@ -13789,7 +13795,7 @@ index f23eec1..8dc799a 100644
      } catch (error) {
        await this.closeAfterInitializationFailure(error);
      }
-@@ -2178,19 +2895,24 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2206,19 +2923,24 @@ export class ACPAgentSession implements AgentSession, ACPClient {
        this.child = spawned.child;
        this.connection = spawned.connection;
        this.agentCapabilities = spawned.initialize.agentCapabilities ?? null;
@@ -13814,7 +13820,7 @@ index f23eec1..8dc799a 100644
          this.deliverTranslatedEvents(this.flushPendingUserMessage());
          this.replayingHistory = false;
          this.historyPending = this.persistedHistory.length > 0;
-@@ -2201,6 +2923,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2229,6 +2951,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
              sessionId: handle.sessionId,
              cwd: this.config.cwd,
              mcpServers: this.acpMcpServers(),
@@ -13822,7 +13828,7 @@ index f23eec1..8dc799a 100644
            }),
          );
          this.applySessionState(response);
-@@ -2209,6 +2932,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2237,6 +2960,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
        }
  
        await this.applyConfiguredOverrides();
@@ -13830,7 +13836,7 @@ index f23eec1..8dc799a 100644
  
        if (this.resumePurpose === "history") {
          await this.releaseHistoryRuntime();
-@@ -2218,6 +2942,39 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2246,6 +2970,39 @@ export class ACPAgentSession implements AgentSession, ACPClient {
      }
    }
  
@@ -13870,15 +13876,11 @@ index f23eec1..8dc799a 100644
    // History resumes exist to replay persisted events into the canonical
    // timeline; the provider process is released once replay finishes so
    // archived agents hold no resident runtime. Interactive work goes through
-@@ -2259,11 +3016,642 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2287,7 +3044,638 @@ export class ACPAgentSession implements AgentSession, ACPClient {
      throw error;
    }
  
 -  async run(prompt: AgentPromptInput, options?: AgentRunOptions): Promise<AgentRunResult> {
--    const result = await runProviderTurn({
--      prompt,
--      runOptions: options,
--      startTurn: (p, o) => this.startTurn(p, o),
 +  private providerHookContext(): ACPProviderHookContext | null {
 +    const sessionId = this.sessionId;
 +    if (!sessionId) {
@@ -14511,14 +14513,10 @@ index f23eec1..8dc799a 100644
 +  }
 +
 +  async run(prompt: AgentPromptInput, options?: AgentRunOptions): Promise<AgentRunResult> {
-+    const result = await runProviderTurn({
-+      prompt,
-+      runOptions: options,
-+      startTurn: (p, o) => this.startTurn(p, o),
-       subscribe: (callback) => this.subscribe(callback),
-       getSessionId: () => this.sessionId ?? "",
-       reduceFinalText: appendOrReplaceGrowingAssistantMessage,
-@@ -2279,6 +3667,20 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+     const result = await runProviderTurn({
+       prompt,
+       runOptions: options,
+@@ -2307,8 +3695,25 @@ export class ACPAgentSession implements AgentSession, ACPClient {
    async startTurn(
      prompt: AgentPromptInput,
      options?: AgentRunOptions,
@@ -14537,9 +14535,14 @@ index f23eec1..8dc799a 100644
 +    announceUserMessage: boolean,
 +    continuation = false,
    ): Promise<{ turnId: string }> {
-     if (this.closed) {
-       throw new Error(`${this.provider} session is closed`);
-@@ -2294,35 +3696,169 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+     this.assertSessionUsable();
++    if (this.closed) {
++      throw new Error(`${this.provider} session is closed`);
++    }
+     if (!this.connection || !this.sessionId) {
+       throw new Error(`${this.provider} session is not initialized`);
+     }
+@@ -2320,42 +3725,179 @@ export class ACPAgentSession implements AgentSession, ACPClient {
        }
        throw new Error(disconnect);
      }
@@ -14581,6 +14584,7 @@ index f23eec1..8dc799a 100644
 +    const outgoing = this.applyProviderPromptTransform(prompt);
 +    const promptSeq = (this.activeTurnLatestPromptSeq = 1);
      this.activeForegroundTurnId = turnId;
+     this.activeTurn = this.createActiveTurnWaiter(turnId);
 +    this.turnAbort = new AbortController();
 +    this.currentTurnSawTimeline = false;
 +    this.currentTurnIsContinuation = continuation;
@@ -14628,9 +14632,13 @@ index f23eec1..8dc799a 100644
 +        prompt: toACPContentBlocks(outgoing),
        })
 -      .then((response) => {
--        this.handlePromptResponse(response, turnId);
+-        if (this.closed || this.retiringForInterrupt || this.activeForegroundTurnId !== turnId) {
 +      .then(async (response) => {
-+        if (turnId !== this.activeForegroundTurnId) {
++        if (
++          this.closed ||
++          this.retiringForInterrupt ||
++          turnId !== this.activeForegroundTurnId
++        ) {
 +          this.logger.warn(
 +            {
 +              agentId: this.agentId,
@@ -14641,8 +14649,9 @@ index f23eec1..8dc799a 100644
 +            },
 +            "provider.acp.stale_prompt_response",
 +          );
-+          return;
-+        }
+           return;
+         }
+-        this.handlePromptResponse(response, turnId);
 +        this.currentTurnUsage = mapACPUsage(response.usage) ?? this.currentTurnUsage;
 +        if (promptSeq !== this.activeTurnLatestPromptSeq) {
 +          this.logger.debug(
@@ -14676,8 +14685,14 @@ index f23eec1..8dc799a 100644
          return;
        })
 -      .catch((error) => {
+-        if (this.closed || this.retiringForInterrupt || this.activeForegroundTurnId !== turnId) {
 +      .catch(async (error: unknown) => {
-+        if (turnId !== this.activeForegroundTurnId || promptSeq !== this.activeTurnLatestPromptSeq) {
++        if (
++          this.closed ||
++          this.retiringForInterrupt ||
++          turnId !== this.activeForegroundTurnId ||
++          promptSeq !== this.activeTurnLatestPromptSeq
++        ) {
 +          this.logger.warn(
 +            {
 +              agentId: this.agentId,
@@ -14690,8 +14705,8 @@ index f23eec1..8dc799a 100644
 +            },
 +            "provider.acp.stale_prompt_failure",
 +          );
-+          return;
-+        }
+           return;
+         }
 +        if (!this.turnAbort?.signal.aborted && this.providerHooks?.recoverFromPromptError) {
 +          const ctx = this.providerHookContext();
 +          if (ctx) {
@@ -14717,7 +14732,7 @@ index f23eec1..8dc799a 100644
          const summary = summarizeACPRequestError(error);
          this.finishTurn({
            type: "turn_failed",
-@@ -2333,9 +3869,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2366,9 +3908,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
            turnId,
          });
        })
@@ -14728,7 +14743,7 @@ index f23eec1..8dc799a 100644
    }
  
    // The SDK aborts the connection without rejecting the pending prompt, and before the child's
-@@ -2401,7 +3935,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2434,7 +3974,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
  
    get controls(): AgentOptionControl[] {
      return [
@@ -14737,7 +14752,7 @@ index f23eec1..8dc799a 100644
        ...deriveControlsFromACP(this.configOptions, this.configFeatureOptions),
      ];
    }
-@@ -2591,7 +4125,21 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2626,7 +4166,21 @@ export class ACPAgentSession implements AgentSession, ACPClient {
        return { model: this.currentModel };
      }
  
@@ -14760,7 +14775,7 @@ index f23eec1..8dc799a 100644
      return { model: this.currentModel };
    }
  
-@@ -2901,15 +4449,27 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2939,15 +4493,27 @@ export class ACPAgentSession implements AgentSession, ACPClient {
    }
  
    getPendingPermissions(): AgentPermissionRequest[] {
@@ -14790,7 +14805,7 @@ index f23eec1..8dc799a 100644
      const selectedOption = selectPermissionOption(pending.options, response);
      if (response.selectedActionId !== undefined && !selectedOption) {
        throw new Error(
-@@ -2918,16 +4478,28 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2956,16 +4522,28 @@ export class ACPAgentSession implements AgentSession, ACPClient {
      }
  
      this.pendingPermissions.delete(requestId);
@@ -14829,7 +14844,7 @@ index f23eec1..8dc799a 100644
  
      this.pushEvent({
        type: "permission_resolved",
-@@ -2940,6 +4512,23 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -2978,6 +4556,23 @@ export class ACPAgentSession implements AgentSession, ACPClient {
      if (response.behavior === "deny" && response.interrupt && this.connection && this.sessionId) {
        await this.connection.cancel({ sessionId: this.sessionId });
      }
@@ -14853,7 +14868,7 @@ index f23eec1..8dc799a 100644
    }
  
    describePersistence(): AgentPersistenceHandle | null {
-@@ -2965,18 +4554,49 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3006,8 +4601,16 @@ export class ACPAgentSession implements AgentSession, ACPClient {
  
      this.cancelPendingPermissions();
  
@@ -14864,13 +14879,25 @@ index f23eec1..8dc799a 100644
 +      return;
 +    }
 +
-     if (this.activeForegroundTurnId) {
-+      this.turnAbort?.abort();
-       await this.connection.cancel({ sessionId: this.sessionId });
-+      return;
-+    }
-+    this.notifyInterruptWithoutForegroundTurn();
-+  }
+     const turnId = this.activeForegroundTurnId;
+     if (!turnId) {
++      this.notifyInterruptWithoutForegroundTurn();
+       return;
+     }
+ 
+@@ -3027,6 +4630,8 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+       return;
+     }
+ 
++    this.turnAbort?.abort();
++
+     const turn =
+       this.activeTurn?.turnId === turnId ? this.activeTurn : this.createActiveTurnWaiter(turnId);
+     this.activeTurn = turn;
+@@ -3143,13 +4748,35 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+     }
+   }
+ 
 +
 +  private notifyInterruptWithoutForegroundTurn(): void {
 +    const hooks = this.providerHooks;
@@ -14882,9 +14909,9 @@ index f23eec1..8dc799a 100644
 +      hooks.onInterruptWithoutForegroundTurn(ctx);
 +    } catch (error) {
 +      this.logger.warn({ err: error }, "ACP provider hook onInterruptWithoutForegroundTurn failed");
-     }
-   }
- 
++    }
++  }
++
    async canStopRuntime(): Promise<boolean> {
 -    return (
 -      this.activeForegroundTurnId === null &&
@@ -14909,10 +14936,10 @@ index f23eec1..8dc799a 100644
    }
  
    async close(): Promise<void> {
-@@ -2984,9 +4604,30 @@ export class ACPAgentSession implements AgentSession, ACPClient {
-       return;
-     }
+@@ -3159,9 +4786,30 @@ export class ACPAgentSession implements AgentSession, ACPClient {
      this.closed = true;
+     this.activeTurn?.resolveSettled();
+     this.activeTurn = null;
 +    if (this.autonomousIdleTimer) {
 +      clearTimeout(this.autonomousIdleTimer);
 +      this.autonomousIdleTimer = null;
@@ -14940,7 +14967,7 @@ index f23eec1..8dc799a 100644
  
      this.cancelPendingPermissions();
  
-@@ -3033,11 +4674,17 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3199,11 +4847,17 @@ export class ACPAgentSession implements AgentSession, ACPClient {
      this.connection = null;
      this.child = null;
      this.activeForegroundTurnId = null;
@@ -14959,47 +14986,10 @@ index f23eec1..8dc799a 100644
      if (canAutoAccept) {
        const allowOption = selectPermissionOption(params.options, { behavior: "allow" });
        if (allowOption) {
-@@ -3051,24 +4698,61 @@ export class ACPAgentSession implements AgentSession, ACPClient {
-       }
-     }
+@@ -3247,6 +4901,90 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+     return promise;
+   }
  
--    // Match Zed acp.rs:3189-3220 when Paseo is not handling the request locally.
--    const requestId = randomUUID();
--    let toolSnapshot =
--      this.toolCalls.get(params.toolCall.toolCallId) ??
--      mergeToolSnapshot(params.toolCall.toolCallId, params.toolCall);
--    if (this.toolSnapshotTransformer) {
--      toolSnapshot = this.toolSnapshotTransformer(toolSnapshot);
-+    // Match Zed acp.rs:3189-3220 when Paseo is not handling the request locally.
-+    const requestId = randomUUID();
-+    let toolSnapshot =
-+      this.toolCalls.get(params.toolCall.toolCallId) ??
-+      mergeToolSnapshot(params.toolCall.toolCallId, params.toolCall);
-+    if (this.toolSnapshotTransformer) {
-+      toolSnapshot = this.toolSnapshotTransformer(toolSnapshot);
-+    }
-+    const request = mapPermissionRequest(this.provider, requestId, params, toolSnapshot);
-+
-+    const promise = new Promise<RequestPermissionResponse>((resolve, reject) => {
-+      this.pendingPermissions.set(requestId, {
-+        request,
-+        options: params.options,
-+        resolve,
-+        reject,
-+        turnId: this.activeForegroundTurnId,
-+        toolCallId: params.toolCall.toolCallId,
-+      });
-+    });
-+
-+    this.pushEvent({
-+      type: "permission_requested",
-+      provider: this.provider,
-+      request,
-+      turnId: this.activeForegroundTurnId ?? undefined,
-+    });
-+    return promise;
-+  }
-+
 +  async extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
 +    if (method === "elicitation/create") {
 +      return await this.handleElicitationCreate(params);
@@ -15013,30 +15003,30 @@ index f23eec1..8dc799a 100644
 +    const parsed = parseACPElicitationRequest(params);
 +    if (!parsed || parsed.fields.length === 0) {
 +      return { action: "decline" };
-     }
--    const request = mapPermissionRequest(this.provider, requestId, params, toolSnapshot);
- 
--    const promise = new Promise<RequestPermissionResponse>((resolve, reject) => {
--      this.pendingPermissions.set(requestId, {
++    }
++
 +    const requestId = randomUUID();
 +    const request = buildACPElicitationPermissionRequest(this.provider, requestId, parsed);
 +    const promise = new Promise<Record<string, unknown>>((resolve, reject) => {
 +      this.pendingElicitations.set(requestId, {
-         request,
--        options: params.options,
++        request,
 +        fields: parsed.fields,
-         resolve,
-         reject,
-         turnId: this.activeForegroundTurnId,
--        toolCallId: params.toolCall.toolCallId,
++        resolve,
++        reject,
++        turnId: this.activeForegroundTurnId,
 +        toolCallId: parsed.toolCallId,
-       });
-     });
- 
-@@ -3081,6 +4765,53 @@ export class ACPAgentSession implements AgentSession, ACPClient {
-     return promise;
-   }
- 
++      });
++    });
++
++    this.pushEvent({
++      type: "permission_requested",
++      provider: this.provider,
++      request,
++      turnId: this.activeForegroundTurnId ?? undefined,
++    });
++    return promise;
++  }
++
 +  private async respondToElicitation(
 +    requestId: string,
 +    pending: PendingElicitation,
@@ -15087,7 +15077,7 @@ index f23eec1..8dc799a 100644
    async sessionUpdate(params: SessionNotification): Promise<void> {
      this.logger.trace(
        {
-@@ -3096,10 +4827,54 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3262,10 +5000,54 @@ export class ACPAgentSession implements AgentSession, ACPClient {
        return;
      }
      if (params.sessionId !== this.sessionId) {
@@ -15142,7 +15132,7 @@ index f23eec1..8dc799a 100644
      this.logger.trace(
        {
          agentId: this.agentId,
-@@ -3116,6 +4891,18 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3282,6 +5064,18 @@ export class ACPAgentSession implements AgentSession, ACPClient {
  
    private deliverTranslatedEvents(events: AgentStreamEvent[]): void {
      if (this.replayingHistory) {
@@ -15161,7 +15151,7 @@ index f23eec1..8dc799a 100644
        for (const event of events) {
          if (event.type === "timeline") {
            this.persistedHistory.push(event.item);
-@@ -3141,6 +4928,47 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3307,6 +5101,47 @@ export class ACPAgentSession implements AgentSession, ACPClient {
        "provider.acp.extension_notification",
      );
  
@@ -15209,7 +15199,7 @@ index f23eec1..8dc799a 100644
      const parsedCommands = this.extensionCommandsParser?.(method, params);
      if (parsedCommands) {
        this.applyResolvedCommands(parsedCommands, {
-@@ -3234,6 +5062,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3400,6 +5235,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
        id: terminalId,
        child,
        output: "",
@@ -15217,7 +15207,7 @@ index f23eec1..8dc799a 100644
        truncated: false,
        outputByteLimit: params.outputByteLimit ?? null,
        exit: null,
-@@ -3429,7 +5258,18 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3600,7 +5436,18 @@ export class ACPAgentSession implements AgentSession, ACPClient {
        const selection = this.resolveModeSelection(configuredModeId);
        await this.setModeWithSelection({ modeId: configuredModeId, selection });
      }
@@ -15237,7 +15227,7 @@ index f23eec1..8dc799a 100644
      let switchedModel = false;
      if (configuredModelId && configuredModelId !== this.currentModel) {
        try {
-@@ -3448,8 +5288,9 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3619,8 +5466,9 @@ export class ACPAgentSession implements AgentSession, ACPClient {
          );
        }
      }
@@ -15249,7 +15239,7 @@ index f23eec1..8dc799a 100644
      }
      const configuredFeatureValues = this.config.providerOptions ?? {};
      for (const featureOption of this.configFeatureOptions) {
-@@ -3513,11 +5354,82 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3684,11 +5532,82 @@ export class ACPAgentSession implements AgentSession, ACPClient {
    }
  
    private translateSessionUpdate(update: SessionUpdate): AgentStreamEvent[] {
@@ -15333,7 +15323,7 @@ index f23eec1..8dc799a 100644
      switch (update.sessionUpdate) {
        case "agent_message_chunk": {
          const item = this.createMessageTimelineItem("assistant_message", update);
-@@ -3530,19 +5442,31 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3701,19 +5620,31 @@ export class ACPAgentSession implements AgentSession, ACPClient {
        }
        case "tool_call":
          this.fallbackAssistantMessageId = null;
@@ -15374,7 +15364,7 @@ index f23eec1..8dc799a 100644
        case "plan":
          this.fallbackAssistantMessageId = null;
          return [...pendingUserEvents, this.wrapTimeline(mapPlanToTimeline(update))];
-@@ -3696,7 +5620,12 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3867,7 +5798,12 @@ export class ACPAgentSession implements AgentSession, ACPClient {
        });
        // Copilot config updates name real modes; Hermes config values are a separate policy namespace.
        if (configMode && modes.availableModes.some((mode) => mode.id === configMode.currentValue)) {
@@ -15388,7 +15378,7 @@ index f23eec1..8dc799a 100644
        }
        modes = { ...modes, currentModeId };
      }
-@@ -3788,9 +5717,159 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3959,9 +5895,159 @@ export class ACPAgentSession implements AgentSession, ACPClient {
      });
    }
  
@@ -15549,7 +15539,7 @@ index f23eec1..8dc799a 100644
      switch (response.stopReason) {
        case "cancelled":
          this.synthesizeCanceledToolCalls();
-@@ -3812,10 +5891,63 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3983,10 +6069,63 @@ export class ACPAgentSession implements AgentSession, ACPClient {
            usage: this.currentTurnUsage,
            turnId,
          });
@@ -15613,7 +15603,7 @@ index f23eec1..8dc799a 100644
    private wrapTimeline(item: AgentTimelineItem): AgentStreamEvent {
      return {
        type: "timeline",
-@@ -3826,19 +5958,166 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -3997,19 +6136,166 @@ export class ACPAgentSession implements AgentSession, ACPClient {
    }
  
    private pushEvent(event: AgentStreamEvent): void {
@@ -15786,7 +15776,7 @@ index f23eec1..8dc799a 100644
    }
  
    private emitSubmittedUserMessage(
-@@ -3882,22 +6161,28 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -4053,6 +6339,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
    private finishTurn(
      event: Extract<AgentStreamEvent, { type: "turn_completed" | "turn_failed" | "turn_canceled" }>,
    ): void {
@@ -15794,9 +15784,10 @@ index f23eec1..8dc799a 100644
      this.deliverTranslatedEvents(this.flushPendingUserMessage());
      // Failed and canceled turns clear every request in the manager. Answer the
      // same set here so an outside-turn request cannot keep the provider blocked.
-     this.cancelPendingPermissions(
-       (pending) => event.type !== "turn_completed" || pending.turnId === event.turnId,
-     );
+@@ -4066,17 +6353,22 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+     if (settledTurn) {
+       this.activeTurn = null;
+     }
 +    if (this.activeForegroundTurnId === event.turnId) {
 +      this.activeTurnLatestPromptSeq = 0;
 +    }
@@ -15807,6 +15798,7 @@ index f23eec1..8dc799a 100644
        this.submittedUserMessageTurnId = null;
      }
      this.pushEvent(event);
+     settledTurn?.resolveSettled();
 +    this.releaseHeldQueuedPrompt();
    }
  
@@ -15816,7 +15808,7 @@ index f23eec1..8dc799a 100644
    ): void {
      for (const [requestId, pending] of this.pendingPermissions) {
        if (!matches(pending)) continue;
-@@ -3911,6 +6196,18 @@ export class ACPAgentSession implements AgentSession, ACPClient {
+@@ -4090,6 +6382,18 @@ export class ACPAgentSession implements AgentSession, ACPClient {
          turnId: pending.turnId ?? undefined,
        });
      }
@@ -15835,7 +15827,7 @@ index f23eec1..8dc799a 100644
    }
  
    private emitBootstrapThreadEvent(): void {
-@@ -4159,7 +6456,19 @@ function toACPContentBlocks(prompt: AgentPromptInput): ContentBlock[] {
+@@ -4338,7 +6642,19 @@ function toACPContentBlocks(prompt: AgentPromptInput): ContentBlock[] {
    return contentBlocks;
  }
  
@@ -15856,7 +15848,7 @@ index f23eec1..8dc799a 100644
    if (typeof prompt === "string") {
      return prompt;
    }
-@@ -4171,7 +6480,7 @@ function extractPromptText(prompt: AgentPromptInput): string {
+@@ -4350,7 +6666,7 @@ function extractPromptText(prompt: AgentPromptInput): string {
      .join("");
  }
  
@@ -15865,7 +15857,7 @@ index f23eec1..8dc799a 100644
    switch (content.type) {
      case "text":
        return content.text;
-@@ -4225,6 +6534,7 @@ function mergeToolSnapshot(
+@@ -4404,6 +6720,7 @@ function mergeToolSnapshot(
    return {
      toolCallId,
      title: update.title ?? previous?.title ?? toolCallId,
@@ -15873,7 +15865,7 @@ index f23eec1..8dc799a 100644
      kind: update.kind ?? previous?.kind ?? null,
      status: update.status ?? previous?.status ?? null,
      content: coalesceDefined(update.content, previous?.content, null),
-@@ -4234,6 +6544,27 @@ function mergeToolSnapshot(
+@@ -4413,6 +6730,27 @@ function mergeToolSnapshot(
    };
  }
  
@@ -15901,7 +15893,7 @@ index f23eec1..8dc799a 100644
  function mapPlanToTimeline(plan: Plan): AgentTimelineItem {
    return {
      type: "todo",
-@@ -4250,10 +6581,18 @@ function mapToolSnapshotToTimeline(
+@@ -4429,10 +6767,18 @@ function mapToolSnapshotToTimeline(
  ): ToolCallTimelineItem {
    const status = mapToolStatus(snapshot.status);
    const detail = mapToolDetail(snapshot, terminals);
@@ -15921,7 +15913,7 @@ index f23eec1..8dc799a 100644
      detail,
      metadata: {
        kind: snapshot.kind ?? undefined,
-@@ -4345,8 +6684,40 @@ function mapToolDetail(
+@@ -4524,8 +6870,40 @@ function mapToolDetail(
          text: context.textContent ?? stringifyUnknown(snapshot.rawInput),
        };
      default:
@@ -15963,7 +15955,7 @@ index f23eec1..8dc799a 100644
  }
  
  function buildReadToolDetail(context: MapToolDetailContext): ToolCallDetail {
-@@ -4489,13 +6860,157 @@ function extractTerminalContent(
+@@ -4668,13 +7046,157 @@ function extractTerminalContent(
    };
  }
  
@@ -16122,7 +16114,7 @@ index f23eec1..8dc799a 100644
    const chooserText = isACPChooserRequest(params.options)
      ? extractToolText(params.toolCall.content)
      : undefined;
-@@ -4504,11 +7019,11 @@ function mapPermissionRequest(
+@@ -4683,11 +7205,11 @@ function mapPermissionRequest(
      provider,
      name: snapshot.kind ?? snapshot.title,
      kind,
@@ -16136,7 +16128,7 @@ index f23eec1..8dc799a 100644
            text: chooserText,
            icon: "wrench",
          }
-@@ -4522,6 +7037,7 @@ function mapPermissionRequest(
+@@ -4701,6 +7223,7 @@ function mapPermissionRequest(
        toolCallId: params.toolCall.toolCallId,
        rawRequest: params,
        options: params.options,
@@ -16144,7 +16136,7 @@ index f23eec1..8dc799a 100644
      },
    };
  }
-@@ -4550,6 +7066,65 @@ function selectPermissionOption(
+@@ -4729,6 +7252,65 @@ function selectPermissionOption(
    return null;
  }
  
@@ -16210,7 +16202,7 @@ index f23eec1..8dc799a 100644
  function isACPChooserRequest(options: PermissionOption[]): boolean {
    const allowKinds = new Set<PermissionOption["kind"]>();
    for (const option of options) {
-@@ -4566,19 +7141,22 @@ function isACPChooserRequest(options: PermissionOption[]): boolean {
+@@ -4745,19 +7327,22 @@ function isACPChooserRequest(options: PermissionOption[]): boolean {
  
  function appendTerminalOutput(entry: TerminalEntry, chunk: string): void {
    entry.output += chunk;
@@ -16241,7 +16233,7 @@ index f23eec1..8dc799a 100644
    entry.truncated = true;
  }
  
-@@ -4599,10 +7177,26 @@ function readString(record: Record<string, unknown> | null, keys: string[]): str
+@@ -4778,10 +7363,26 @@ function readString(record: Record<string, unknown> | null, keys: string[]): str
    return undefined;
  }
  
@@ -16269,7 +16261,7 @@ index f23eec1..8dc799a 100644
    for (const key of keys) {
      const value = record[key];
      if (typeof value === "number" && Number.isFinite(value)) {
-@@ -4674,3 +7268,284 @@ async function terminateChildProcess(
+@@ -4869,3 +7470,284 @@ async function terminateChildProcess(
      child.stderr.destroy();
    }
  }
@@ -22596,10 +22588,10 @@ index 0000000..90ff852
 +  }
 +}
 diff --git a/packages/server/src/server/agent/providers/claude/agent.test.ts b/packages/server/src/server/agent/providers/claude/agent.test.ts
-index dfa763f..1bb14c5 100644
+index d95c110..2f73efa 100644
 --- a/packages/server/src/server/agent/providers/claude/agent.test.ts
 +++ b/packages/server/src/server/agent/providers/claude/agent.test.ts
-@@ -4741,6 +4741,634 @@ describe("ClaudeAgentSession context window usage", () => {
+@@ -4760,6 +4760,634 @@ describe("ClaudeAgentSession context window usage", () => {
    });
  });
  
@@ -23235,7 +23227,7 @@ index dfa763f..1bb14c5 100644
    test("preserves alwaysLoad on stdio servers", () => {
      expect(
 diff --git a/packages/server/src/server/agent/providers/claude/agent.ts b/packages/server/src/server/agent/providers/claude/agent.ts
-index f5e31fc..3755e3c 100644
+index 912957c..5130392 100644
 --- a/packages/server/src/server/agent/providers/claude/agent.ts
 +++ b/packages/server/src/server/agent/providers/claude/agent.ts
 @@ -43,9 +43,12 @@ import {
@@ -23251,7 +23243,7 @@ index f5e31fc..3755e3c 100644
    resolveConfiguredClaudeModel,
  } from "./models.js";
  import {
-@@ -147,6 +150,7 @@ import {
+@@ -148,6 +151,7 @@ import {
    type AgentSession,
    type AgentSessionConfig,
    type AgentSlashCommand,
@@ -23259,7 +23251,7 @@ index f5e31fc..3755e3c 100644
    type SteerActiveTurnOptions,
    type SteerResult,
    type AgentStreamEvent,
-@@ -2491,6 +2495,31 @@ class ClaudeAgentSession implements AgentSession {
+@@ -2624,6 +2628,31 @@ class ClaudeAgentSession implements AgentSession {
    /** Human steers whose text has not reached Claude yet and therefore supersede blocking cards. */
    private readonly permissionClearingSteerUuids = new Set<string>();
    private claudeSessionId: string | null;
@@ -23291,7 +23283,7 @@ index f5e31fc..3755e3c 100644
    private persistence: AgentPersistenceHandle | null;
    private currentMode: PermissionMode;
    private planResumeMode: PermissionMode | null = null;
-@@ -2613,7 +2642,7 @@ class ClaudeAgentSession implements AgentSession {
+@@ -2748,7 +2777,7 @@ class ClaudeAgentSession implements AgentSession {
      this.resolveMcpServersDelivery = options.resolveMcpServersDelivery;
      this.rewindSdk = options.rewindSdk ?? realClaudeRewindSdk;
      this.contextUsage = new ClaudeContextUsageState(
@@ -23300,7 +23292,7 @@ index f5e31fc..3755e3c 100644
      );
      const handle = options.handle;
  
-@@ -3021,7 +3050,7 @@ class ClaudeAgentSession implements AgentSession {
+@@ -3156,7 +3185,7 @@ class ClaudeAgentSession implements AgentSession {
        this.cachedRuntimeInfo = null;
      }
      this.contextUsage.setInitialContextWindowMaxTokens(
@@ -23309,7 +23301,7 @@ index f5e31fc..3755e3c 100644
      );
      this.lastOptionsModel = normalizedModelId ?? this.lastOptionsModel;
      this.lastRuntimeModel = null;
-@@ -4014,6 +4043,24 @@ class ClaudeAgentSession implements AgentSession {
+@@ -4184,6 +4213,24 @@ class ClaudeAgentSession implements AgentSession {
      };
    }
  
@@ -23334,7 +23326,7 @@ index f5e31fc..3755e3c 100644
    private buildSdkEnv() {
      return createProviderEnv({
        baseEnv: process.env,
-@@ -5038,6 +5085,12 @@ class ClaudeAgentSession implements AgentSession {
+@@ -5283,6 +5330,12 @@ class ClaudeAgentSession implements AgentSession {
  
      this.forgetStartedMessage(message);
  
@@ -23347,7 +23339,7 @@ index f5e31fc..3755e3c 100644
      switch (message.type) {
        case "system":
          this.appendSystemMessageEvents(message, events);
-@@ -5055,6 +5108,7 @@ class ClaudeAgentSession implements AgentSession {
+@@ -5300,6 +5353,7 @@ class ClaudeAgentSession implements AgentSession {
            events.push({ type: "timeline", item, provider: "claude" });
          }
          this.appendSidechainResultEvents(message, events);
@@ -23355,7 +23347,7 @@ index f5e31fc..3755e3c 100644
          break;
        }
        case "stream_event":
-@@ -5081,6 +5135,200 @@ class ClaudeAgentSession implements AgentSession {
+@@ -5326,6 +5380,200 @@ class ClaudeAgentSession implements AgentSession {
      this.permissionClearingSteerUuids.delete(lifecycle.commandUuid);
    }
  
@@ -23556,7 +23548,7 @@ index f5e31fc..3755e3c 100644
    private appendTaskStateEvent(message: SDKMessage, events: AgentStreamEvent[]): void {
      const item = this.taskState.observe(message);
      if (item) events.push({ type: "timeline", provider: "claude", item });
-@@ -5422,12 +5670,9 @@ class ClaudeAgentSession implements AgentSession {
+@@ -5667,12 +5915,9 @@ class ClaudeAgentSession implements AgentSession {
      );
      this.appendTurnOutcomeEvents(message, metrics.turn, events);
      if (metrics.session?.length) {
@@ -23571,7 +23563,7 @@ index f5e31fc..3755e3c 100644
    }
  
    private appendTurnOutcomeEvents(
-@@ -6912,6 +7157,146 @@ function readClaudeReplayTaskDeclaration(
+@@ -7165,6 +7410,146 @@ function readClaudeReplayTaskDeclaration(
    };
  }
  
@@ -23719,7 +23711,7 @@ index f5e31fc..3755e3c 100644
    return /agentId:\s*([\w-]+)/.exec(JSON.stringify(content))?.[1];
  }
 diff --git a/packages/server/src/server/agent/providers/claude/models.test.ts b/packages/server/src/server/agent/providers/claude/models.test.ts
-index d67a015..640eb8c 100644
+index 9e2f374..4005e8d 100644
 --- a/packages/server/src/server/agent/providers/claude/models.test.ts
 +++ b/packages/server/src/server/agent/providers/claude/models.test.ts
 @@ -20,6 +20,8 @@ import {
@@ -23731,7 +23723,7 @@ index d67a015..640eb8c 100644
  } from "./models.js";
  
  describe("getClaudeContextWindowMaxTokens", () => {
-@@ -1287,3 +1289,76 @@ describe("Claude model discovery process", () => {
+@@ -1310,3 +1312,76 @@ describe("Claude model discovery process", () => {
      });
    });
  });
@@ -34049,10 +34041,10 @@ index 0000000..99488f6
 +  return `${Math.round(totalTokens / 100) / 10}k tokens`;
 +}
 diff --git a/packages/server/src/server/authorization/operation-permissions.ts b/packages/server/src/server/authorization/operation-permissions.ts
-index 8fcdce5..97c03d6 100644
+index fafc6e8..80a7d6c 100644
 --- a/packages/server/src/server/authorization/operation-permissions.ts
 +++ b/packages/server/src/server/authorization/operation-permissions.ts
-@@ -19,6 +19,7 @@ const INBOUND_PERMISSION = {
+@@ -23,6 +23,7 @@ const INBOUND_PERMISSION = {
    "agent.config.apply.request": ["workspace.write", "hub.execute"],
    "agent.detach.request": "workspace.write",
    "agent.fork_context.request": "workspace.read",
@@ -34060,7 +34052,7 @@ index 8fcdce5..97c03d6 100644
    "agent.provider_subagents.list.request": "workspace.read",
    "agent.background_work.list.request": "workspace.read",
    "agent.background_work.stop.request": ["workspace.write", "hub.execute"],
-@@ -266,6 +267,7 @@ const OUTBOUND_PERMISSION = {
+@@ -275,6 +276,7 @@ const OUTBOUND_PERMISSION = {
    "agent.config.apply.response": ["workspace.write", "hub.execute"],
    "agent.detach.response": "workspace.write",
    "agent.fork_context.response": "workspace.read",
@@ -34069,7 +34061,7 @@ index 8fcdce5..97c03d6 100644
    "agent.provider_subagents.timeline.get.response": "workspace.read",
    "agent.provider_subagents.update": "workspace.read",
 diff --git a/packages/server/src/server/plugins/builtin/index.ts b/packages/server/src/server/plugins/builtin/index.ts
-index 8abf038..714a072 100644
+index f296573..3eba446 100644
 --- a/packages/server/src/server/plugins/builtin/index.ts
 +++ b/packages/server/src/server/plugins/builtin/index.ts
 @@ -3,7 +3,7 @@ import path from "node:path";
@@ -34079,13 +34071,13 @@ index 8abf038..714a072 100644
 -  "antigravity-provider",
 +  "antigravity-usage-source",
    "claude-usage-source",
+   "cloudflared-tunnel",
    "codex-usage-source",
-   "copilot-usage-source",
 diff --git a/packages/server/src/server/plugins/runtime.ts b/packages/server/src/server/plugins/runtime.ts
-index 1be3470..6d09de0 100644
+index 55c310d..301b0d9 100644
 --- a/packages/server/src/server/plugins/runtime.ts
 +++ b/packages/server/src/server/plugins/runtime.ts
-@@ -28,7 +28,7 @@ import type {
+@@ -31,7 +31,7 @@ import type {
  } from "@getpaseo/plugin/server";
  import { z } from "zod";
  import { validateBeforeRequest, validateBeforeResult } from "./lifecycle/index.js";
@@ -34094,7 +34086,7 @@ index 1be3470..6d09de0 100644
  import path from "node:path";
  import { fileURLToPath } from "node:url";
  import { createHash, randomUUID } from "node:crypto";
-@@ -305,7 +305,7 @@ function resolveWorkerExecArgv(): string[] {
+@@ -323,7 +323,7 @@ function resolveWorkerExecArgv(): string[] {
  }
  
  function spawnPluginChild(): PluginChild {
@@ -34166,10 +34158,10 @@ index e95cacc..9125866 100644
        const subscriptions = store.getActiveSubscriptions();
        const tokens = subscriptions
 diff --git a/packages/server/src/server/session.ts b/packages/server/src/server/session.ts
-index 1980593..58b5476 100644
+index 3a81902..544f94b 100644
 --- a/packages/server/src/server/session.ts
 +++ b/packages/server/src/server/session.ts
-@@ -21,6 +21,19 @@ import type {
+@@ -22,6 +22,19 @@ import type {
  import { relative } from "node:path";
  import { isAbsolute } from "node:path";
  import { CreationService, type CreatedAgent } from "./creation/index.js";
@@ -34189,7 +34181,7 @@ index 1980593..58b5476 100644
  import type {
    AgentActiveTurnBehavior,
    CreationSnapshot,
-@@ -3266,6 +3279,8 @@ export class Session {
+@@ -3302,6 +3315,8 @@ export class Session {
          return this.handleAgentTimelineSearchRequest(msg, source);
        case "agent.timeline.list_prompts.request":
          return this.handleAgentTimelineListPromptsRequest(msg, source);
@@ -34198,7 +34190,7 @@ index 1980593..58b5476 100644
        case "agent.provider_subagents.list.request":
          return this.handleProviderSubagentListRequest(msg);
        case "agent.background_work.list.request":
-@@ -8993,6 +9008,54 @@ export class Session {
+@@ -9232,6 +9247,54 @@ export class Session {
      }
    }
  
@@ -34312,10 +34304,10 @@ index d98d4bc..dae0933 100644
 +  });
  });
 diff --git a/packages/server/src/server/websocket-server.ts b/packages/server/src/server/websocket-server.ts
-index 3ee3f31..bba6dad 100644
+index 1e9e46a..cf1a186 100644
 --- a/packages/server/src/server/websocket-server.ts
 +++ b/packages/server/src/server/websocket-server.ts
-@@ -3140,6 +3140,7 @@ export class VoiceAssistantWebSocketServer {
+@@ -3168,6 +3168,7 @@ export class VoiceAssistantWebSocketServer {
        permissionRequest: findLatestPermissionRequest(agent.pendingPermissions),
      });
  
@@ -34323,7 +34315,7 @@ index 3ee3f31..bba6dad 100644
      const plan = this.planOncePerUnreadFinish(
        params,
        computeNotificationPlan({
-@@ -3147,6 +3148,7 @@ export class VoiceAssistantWebSocketServer {
+@@ -3175,6 +3176,7 @@ export class VoiceAssistantWebSocketServer {
          focusTarget: { kind: "agent", id: params.agentId },
          pushEligible: isPushEligibleAttentionReason(params.reason),
          nowMs,
@@ -34331,7 +34323,7 @@ index 3ee3f31..bba6dad 100644
        }),
      );
  
-@@ -3159,9 +3161,10 @@ export class VoiceAssistantWebSocketServer {
+@@ -3187,9 +3189,10 @@ export class VoiceAssistantWebSocketServer {
      }
  
      for (const { ws } of clientEntries) {
@@ -34345,7 +34337,7 @@ index 3ee3f31..bba6dad 100644
        const timestamp = new Date().toISOString();
        const connection = this.sessions.get(ws);
        const attentionPayload = {
-@@ -3213,9 +3216,9 @@ export class VoiceAssistantWebSocketServer {
+@@ -3241,9 +3244,9 @@ export class VoiceAssistantWebSocketServer {
      }
      const unreadFinishAt = params.attentionTimestamp.getTime();
      if (this.notifiedUnreadFinishAt.get(params.agentId) === unreadFinishAt) {
@@ -34357,7 +34349,7 @@ index 3ee3f31..bba6dad 100644
        this.notifiedUnreadFinishAt.set(params.agentId, unreadFinishAt);
      }
      return plan;
-@@ -3260,11 +3263,13 @@ export class VoiceAssistantWebSocketServer {
+@@ -3288,11 +3291,13 @@ export class VoiceAssistantWebSocketServer {
      const nowMs = Date.now();
      const workspaceId = params.workspaceId;
  
@@ -34371,7 +34363,7 @@ index 3ee3f31..bba6dad 100644
      });
  
      const title = terminalAttentionTitle(params.reason);
-@@ -3294,9 +3299,10 @@ export class VoiceAssistantWebSocketServer {
+@@ -3322,9 +3327,10 @@ export class VoiceAssistantWebSocketServer {
      }
  
      for (const { ws } of clientEntries) {
