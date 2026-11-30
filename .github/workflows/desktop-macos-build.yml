@@ -248,11 +248,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macos-26 ships Xcode 26, whose `actool` compiles the Icon Composer
-          # document (assets/icon.icon) that upstream v0.18.2's electron-builder
-          # config requires. macos-15's Xcode 16 fails the pack step with
-          # "Unsupported actool version ... found 16.4".
-          - runner: macos-26
+          # macos-15 (Xcode 16). The pack step is told to use the shipped .icns
+          # instead of upstream's Icon Composer document, so it needs no Xcode
+          # 26 actool (see the -c.mac.icon override in "Build desktop release").
+          - runner: macos-15
             electron_arch: arm64
             node_heap_mb: 4096
     runs-on: ${{ matrix.runner }}
@@ -411,6 +410,11 @@ jobs:
             # No -c.mac.target override: upstream's default builds the .dmg and
             # the .zip, and MacUpdater installs the zip.
             -c.mac.notarize=false
+            # Upstream v0.18.2 sets mac.icon to an Icon Composer document
+            # (assets/icon.icon), which only Xcode 26's actool can compile;
+            # macos-15 ships Xcode 16 and fails the pack step. Use the .icns the
+            # repo already ships (upstream's own dmg icon) so no actool is run.
+            -c.mac.icon=assets/icon.icns
             # Our own entitlements rather than the ones upstream ships: they add
             # the library-validation exemption hardened runtime needs once the
             # certificate's Team ID is empty. See entitlements/.
@@ -642,7 +646,7 @@ jobs:
     name: verify published assets
     needs: [resolve]
     if: ${{ github.event.inputs.verify_only == 'true' }}
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - name: Checkout build repo (the verification script lives here)
