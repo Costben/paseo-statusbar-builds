@@ -5323,10 +5323,26 @@ index d9b5ab4..5cf6681 100644
          requiresAttention: true,
          attentionReason: "finished",
 diff --git a/packages/server/src/server/agent/agent-messages/envelope.ts b/packages/server/src/server/agent/agent-messages/envelope.ts
-index 2b0d945..009c541 100644
+index 2b0d945..65bd9a4 100644
 --- a/packages/server/src/server/agent/agent-messages/envelope.ts
 +++ b/packages/server/src/server/agent/agent-messages/envelope.ts
-@@ -350,3 +350,17 @@ function projectAgentMessage(
+@@ -277,7 +277,14 @@ export function envelopeMessage(
+ export function projectAgentMessages(item: AgentTimelineItem): AgentTimelineItem[] {
+   if (item.type !== "user_message") return [item];
+   const messages = parseAgentMessages(item.text);
+-  return messages ? messages.map((message) => projectAgentMessage(item, message)) : [item];
++  if (messages) return messages.map((message) => projectAgentMessage(item, message));
++  // A message that is nothing but a harness envelope is context the agent's own
++  // runtime injected, not something a person typed; keep it out of the timeline
++  // instead of rendering it as a user message. Paseo's own notifications parse as
++  // schedule messages above; this is left for raw `<system-reminder>` blobs that
++  // Kimi Code and Claude Code inject.
++  if (isSystemInjectedEnvelope(item.text)) return [];
++  return [item];
+ }
+ 
+ /**
+@@ -350,3 +357,17 @@ function projectAgentMessage(
  export function formatSystemNotificationPrompt(body: string): string {
    return formatAgentMessage({ id: randomUUID(), source: { kind: "schedule" }, text: body });
  }
@@ -5401,10 +5417,10 @@ index 74618d5..cfa68a1 100644
      payload.lastError = agent.lastError;
    }
 diff --git a/packages/server/src/server/agent/agent-prompt.test.ts b/packages/server/src/server/agent/agent-prompt.test.ts
-index 21c65b5..4b81989 100644
+index 21c65b5..20abe40 100644
 --- a/packages/server/src/server/agent/agent-prompt.test.ts
 +++ b/packages/server/src/server/agent/agent-prompt.test.ts
-@@ -6,8 +6,16 @@ import { join } from "node:path";
+@@ -6,8 +6,13 @@ import { join } from "node:path";
  
  import { createTestLogger } from "../../test-utils/test-logger.js";
  import { AgentManager } from "./agent-manager.js";
@@ -5415,19 +5431,16 @@ index 21c65b5..4b81989 100644
 +  waitForAgentRunStartWithTimeout,
 +} from "./agent-prompt.js";
  import { ForegroundPromptStart } from "./agent-run-state.js";
-+import {
-+  formatSystemNotificationPrompt,
-+  isSystemInjectedEnvelope,
-+} from "./agent-messages/envelope.js";
++import { isSystemInjectedEnvelope } from "./agent-messages/envelope.js";
  import type {
    AgentClient,
    AgentRunResult,
-@@ -15,6 +23,82 @@ import type {
+@@ -15,6 +20,82 @@ import type {
    AgentStreamEvent,
  } from "./agent-sdk-types.js";
  
-+test("isSystemInjectedEnvelope matches the envelope formatSystemNotificationPrompt produces", () => {
-+  expect(isSystemInjectedEnvelope(formatSystemNotificationPrompt("child finished"))).toBe(true);
++test("isSystemInjectedEnvelope matches a bare harness envelope, not prose", () => {
++  expect(isSystemInjectedEnvelope("<paseo-system>\nchild finished\n</paseo-system>")).toBe(true);
 +  expect(isSystemInjectedEnvelope("hello world")).toBe(false);
 +});
 +
