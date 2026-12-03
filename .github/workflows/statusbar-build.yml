@@ -360,6 +360,23 @@ jobs:
           fs.writeFileSync(path, `${lines.join("\n")}\n`, "utf8");
           NODE
 
+      - name: Bound Metro bundle workers
+        # The protocol validation bundle (ws-outbound.aot.js) grew past what two
+        # Metro workers can transform inside a 2 GiB heap. One worker at 4 GiB
+        # bounds the peak instead of racing the runner out of memory.
+        working-directory: upstream/packages/app/android
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require("node:fs");
+          const path = "app/build.gradle";
+          let content = fs.readFileSync(path, "utf8");
+          if (!content.includes("--max-workers=1")) {
+            content += `\nreact {\n    extraPackagerArgs = ["--max-workers=1"]\n}\n`;
+            fs.writeFileSync(path, content);
+          }
+          NODE
+
       - name: Build release APK
         working-directory: upstream/packages/app/android
         env:
@@ -367,7 +384,7 @@ jobs:
           NODE_ENV: production
           EXPO_NO_GIT_STATUS: "1"
           ENTRY_FILE: packages/app/index.ts
-          NODE_OPTIONS: "--max-old-space-size=2048"
+          NODE_OPTIONS: "--max-old-space-size=4096"
         run: |
           set -euo pipefail
           # Expo CLI reads CI as a strict boolean; remove it instead of
