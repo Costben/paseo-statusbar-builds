@@ -2025,22 +2025,23 @@ index 0936f79..cf75135 100644
          </KeyboardTranslateView>
        </View>
 diff --git a/packages/app/src/composer/dock/index.tsx b/packages/app/src/composer/dock/index.tsx
-index 5a09537..4adc535 100644
+index 5a09537..34613ca 100644
 --- a/packages/app/src/composer/dock/index.tsx
 +++ b/packages/app/src/composer/dock/index.tsx
-@@ -14,6 +14,11 @@ import { View } from "react-native";
+@@ -14,6 +14,12 @@ import { View } from "react-native";
  import { StyleSheet } from "react-native-unistyles";
  import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
  import { resolveInlineComposerCapacity } from "./internal/capacity";
 +import {
 +  ComposerChromeContext,
 +  ComposerChromeHeightContext,
++  useComposerChromeHeight,
 +  updateChromeHeight,
 +} from "./internal/chrome";
  import { useFullscreenSlotFrame } from "./internal/fullscreen";
  import { useIsCompactFormFactor } from "@/constants/layout";
  import { HEADER_INNER_HEIGHT } from "@/constants/layout";
-@@ -35,6 +40,14 @@ export function ComposerDock({
+@@ -35,6 +41,14 @@ export function ComposerDock({
    const [surfaceSize, setSurfaceSize] = useState<{ width: number; height: number }>();
    const surfaceRef = useRef<View>(null);
    const fullscreenFrame = useFullscreenSlotFrame(fullscreen, surfaceRef, surfaceSize);
@@ -2055,7 +2056,7 @@ index 5a09537..4adc535 100644
    const constraint = useMemo(
      () =>
        surfaceSize?.height !== undefined
-@@ -59,7 +72,11 @@ export function ComposerDock({
+@@ -59,7 +73,11 @@ export function ComposerDock({
                : [styles.centeredComposer, constraint]
            }
          >
@@ -2068,7 +2069,7 @@ index 5a09537..4adc535 100644
          </View>
          {overlay}
        </View>
-@@ -72,7 +89,11 @@ export function ComposerDock({
+@@ -72,7 +90,11 @@ export function ComposerDock({
            fullscreen ? [styles.fullscreenComposer, fullscreenFrame] : [styles.composer, constraint]
          }
        >
@@ -2081,7 +2082,7 @@ index 5a09537..4adc535 100644
        </View>
        {overlay}
      </View>
-@@ -94,15 +115,12 @@ export function ComposerInputCap({
+@@ -94,15 +116,12 @@ export function ComposerInputCap({
  }) {
    const compact = useIsCompactFormFactor();
    const viewportHeight = useContext(ViewportHeightContext);
@@ -3091,7 +3092,7 @@ index 0000000..213410e
 +  );
 +}
 diff --git a/packages/app/src/composer/index.tsx b/packages/app/src/composer/index.tsx
-index 20350da..44d480d 100644
+index 20350da..d188232 100644
 --- a/packages/app/src/composer/index.tsx
 +++ b/packages/app/src/composer/index.tsx
 @@ -82,6 +82,11 @@ import {
@@ -3106,7 +3107,29 @@ index 20350da..44d480d 100644
  import { useImageAttachmentPicker } from "@/hooks/use-image-attachment-picker";
  import {
    selectAgentSentMessages,
-@@ -321,6 +326,11 @@ const EMPTY_AGENT_STATE = {
+@@ -313,6 +318,21 @@ function buildRealtimeVoiceButtonStyle(pressed: boolean, voiceButtonDisabled: bo
+ 
+ const EMPTY_METRICS: AgentMetric[] = [];
+ 
++const EMPTY_BACKGROUND_WORK_SNAPSHOT: ReturnType<
++  ReturnType<typeof createHostBackgroundWorkModel>["getSnapshot"]
++> = {
++  status: "ready",
++  items: null,
++};
++
++const NOOP_BACKGROUND_WORK_MODEL: ReturnType<typeof createHostBackgroundWorkModel> = {
++  getSnapshot: () => EMPTY_BACKGROUND_WORK_SNAPSHOT,
++  dismissStop: noopCallback,
++  stopItem: async () => {},
++  retry: noopCallback,
++  subscribe: () => noopCallback,
++};
++
+ const EMPTY_AGENT_STATE = {
+   provider: null,
+   status: null,
+@@ -321,6 +341,11 @@ const EMPTY_AGENT_STATE = {
    totalCostUsd: null,
    sessionMetrics: EMPTY_METRICS,
    model: null,
@@ -3118,7 +3141,7 @@ index 20350da..44d480d 100644
  };
  
  function buildAgentStateSelector(serverId: string, agentId: string) {
-@@ -336,6 +346,9 @@ function buildAgentStateSelector(serverId: string, agentId: string) {
+@@ -336,6 +361,9 @@ function buildAgentStateSelector(serverId: string, agentId: string) {
        totalCostUsd: usage?.totalCostUsd ?? null,
        sessionMetrics: agent.sessionMetrics ?? EMPTY_METRICS,
        model: agent.model ?? null,
@@ -3128,7 +3151,7 @@ index 20350da..44d480d 100644
      };
    };
  }
-@@ -1713,10 +1726,10 @@ function ComposerContentImpl({
+@@ -1713,10 +1741,10 @@ function ComposerContentImpl({
          agentIdRef.current,
          text,
          submitAttachments,
@@ -3141,7 +3164,7 @@ index 20350da..44d480d 100644
    );
  
    useEffect(() => {
-@@ -1825,6 +1838,7 @@ function ComposerContentImpl({
+@@ -1825,6 +1853,7 @@ function ComposerContentImpl({
      appSettings.sendBehavior,
      hasPendingPermission,
      supportsQueue,
@@ -3149,7 +3172,7 @@ index 20350da..44d480d 100644
    );
    const hasAgent = agentState.status !== null;
  
-@@ -2301,19 +2315,99 @@ function ComposerContentImpl({
+@@ -2301,19 +2330,99 @@ function ComposerContentImpl({
      ],
    );
  
@@ -3259,7 +3282,7 @@ index 20350da..44d480d 100644
          </View>
        ) : null,
      [
-@@ -2325,6 +2419,8 @@ function ComposerContentImpl({
+@@ -2325,6 +2434,8 @@ function ComposerContentImpl({
        agentState.totalCostUsd,
        agentState.sessionMetrics,
        controlSizing,
@@ -3268,7 +3291,7 @@ index 20350da..44d480d 100644
      ],
    );
  
-@@ -2720,6 +2816,7 @@ function ComposerContentImpl({
+@@ -2720,6 +2831,7 @@ function ComposerContentImpl({
          disabled={isSubmitLoading}
          leftContent={leftContent}
          beforeVoiceContent={beforeVoiceContent}
@@ -3276,7 +3299,7 @@ index 20350da..44d480d 100644
          voiceModeContent={voiceModeContent}
          activeActionContent={activeActionContent}
          voiceServerId={serverId}
-@@ -2905,6 +3002,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2905,6 +3017,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
      alignItems: "center",
      gap: TOOLBAR_CONTROL_GAP,
    },
@@ -4846,7 +4869,7 @@ index a608026..532d13e 100644
  }
  
 diff --git a/packages/server/src/server/agent/agent-manager.ts b/packages/server/src/server/agent/agent-manager.ts
-index ed18fd2..3ced01e 100644
+index ed18fd2..a0cfe73 100644
 --- a/packages/server/src/server/agent/agent-manager.ts
 +++ b/packages/server/src/server/agent/agent-manager.ts
 @@ -44,6 +44,8 @@ import {
@@ -4901,7 +4924,7 @@ index ed18fd2..3ced01e 100644
 +            (agent.currentModeId === "full-access") !== (modeId === "full-access")
 +          ) {
 +            await this.trackAgentRegistrationOperation(
-+              this.reloadAgentSessionInternal(agentId, { modeId }),
++              this.reloadSession(agentId, { modeId }),
 +            );
 +            return null;
 +          }
