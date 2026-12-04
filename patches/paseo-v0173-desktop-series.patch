@@ -11,7 +11,7 @@ index 4bc21fd..da4038a 100644
  app-example
  
 diff --git a/packages/app/app.config.js b/packages/app/app.config.js
-index 600fea5..1f43e91 100644
+index 6312f37..95eca52 100644
 --- a/packages/app/app.config.js
 +++ b/packages/app/app.config.js
 @@ -1,6 +1,7 @@
@@ -32,7 +32,7 @@ index 600fea5..1f43e91 100644
  const withAndroidScroll = require("./modules/paseo-scroll/app.plugin");
  const withAndroidDisplayMetrics = require("./modules/paseo-display-metrics/app.plugin");
  const { getNativeReleaseVersion } = require("./native-release-version");
-@@ -145,12 +149,21 @@ export default {
+@@ -147,12 +151,21 @@ export default {
        searchPaths: ["../../node_modules", "./node_modules"],
      },
      plugins: [
@@ -742,7 +742,7 @@ index 0000000..ed1765b
 +  }
 +}
 diff --git a/packages/app/src/app/_layout.tsx b/packages/app/src/app/_layout.tsx
-index 319426e..7e6b8da 100644
+index d82ef46..578f7bc 100644
 --- a/packages/app/src/app/_layout.tsx
 +++ b/packages/app/src/app/_layout.tsx
 @@ -32,6 +32,7 @@ import {
@@ -753,7 +753,7 @@ index 319426e..7e6b8da 100644
  import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
  import { KeyboardProvider } from "react-native-keyboard-controller";
  import { StyleSheet, useUnistyles } from "react-native-unistyles";
-@@ -1025,6 +1026,7 @@ function RootAppTree() {
+@@ -1027,6 +1028,7 @@ function RootAppTree() {
        onTouchStart={reportNativeUserActivity}
        onTouchEnd={reportNativeUserActivity}
      >
@@ -2296,7 +2296,7 @@ index 0000000..5c2c667
 +  return total;
 +}
 diff --git a/packages/app/src/composer/draft/workspace-tab.tsx b/packages/app/src/composer/draft/workspace-tab.tsx
-index 223285a..64d13c3 100644
+index 75a4ab1..c1917a7 100644
 --- a/packages/app/src/composer/draft/workspace-tab.tsx
 +++ b/packages/app/src/composer/draft/workspace-tab.tsx
 @@ -10,6 +10,7 @@ import invariant from "tiny-invariant";
@@ -3092,7 +3092,7 @@ index 0000000..213410e
 +  );
 +}
 diff --git a/packages/app/src/composer/index.tsx b/packages/app/src/composer/index.tsx
-index 20350da..d188232 100644
+index 8f04e57..5e75207 100644
 --- a/packages/app/src/composer/index.tsx
 +++ b/packages/app/src/composer/index.tsx
 @@ -82,6 +82,11 @@ import {
@@ -3151,7 +3151,7 @@ index 20350da..d188232 100644
      };
    };
  }
-@@ -1713,10 +1741,10 @@ function ComposerContentImpl({
+@@ -1715,10 +1743,10 @@ function ComposerContentImpl({
          agentIdRef.current,
          text,
          submitAttachments,
@@ -3164,7 +3164,7 @@ index 20350da..d188232 100644
    );
  
    useEffect(() => {
-@@ -1825,6 +1853,7 @@ function ComposerContentImpl({
+@@ -1827,6 +1855,7 @@ function ComposerContentImpl({
      appSettings.sendBehavior,
      hasPendingPermission,
      supportsQueue,
@@ -3172,7 +3172,7 @@ index 20350da..d188232 100644
    );
    const hasAgent = agentState.status !== null;
  
-@@ -2301,19 +2330,99 @@ function ComposerContentImpl({
+@@ -2305,19 +2334,99 @@ function ComposerContentImpl({
      ],
    );
  
@@ -3282,7 +3282,7 @@ index 20350da..d188232 100644
          </View>
        ) : null,
      [
-@@ -2325,6 +2434,8 @@ function ComposerContentImpl({
+@@ -2329,6 +2438,8 @@ function ComposerContentImpl({
        agentState.totalCostUsd,
        agentState.sessionMetrics,
        controlSizing,
@@ -3291,7 +3291,7 @@ index 20350da..d188232 100644
      ],
    );
  
-@@ -2720,6 +2831,7 @@ function ComposerContentImpl({
+@@ -2724,6 +2835,7 @@ function ComposerContentImpl({
          disabled={isSubmitLoading}
          leftContent={leftContent}
          beforeVoiceContent={beforeVoiceContent}
@@ -3299,7 +3299,7 @@ index 20350da..d188232 100644
          voiceModeContent={voiceModeContent}
          activeActionContent={activeActionContent}
          voiceServerId={serverId}
-@@ -2905,6 +3017,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2909,6 +3021,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
      alignItems: "center",
      gap: TOOLBAR_CONTROL_GAP,
    },
@@ -3676,7 +3676,7 @@ index 4a17790..d455e84 100644
      // COMPAT(toolCallDetailLevel): replaced by chatDisplay in v0.13, remove after 2027-04-24.
      toolCallDetailLevel: z
 diff --git a/packages/app/src/i18n/resources/ar.ts b/packages/app/src/i18n/resources/ar.ts
-index 1053193..ec8d746 100644
+index 52ce158..49bc504 100644
 --- a/packages/app/src/i18n/resources/ar.ts
 +++ b/packages/app/src/i18n/resources/ar.ts
 @@ -2453,6 +2453,25 @@ export const ar: TranslationResources = {
@@ -3715,9 +3715,9 @@ index 1053193..ec8d746 100644
 +      },
        sending: "الإرسال",
        setup: {
-         label: "الإعداد الأولي",
+         label: "الإعداد",
 diff --git a/packages/app/src/i18n/resources/en.ts b/packages/app/src/i18n/resources/en.ts
-index 88f75a0..e8f6110 100644
+index 3b9ba5b..86681b8 100644
 --- a/packages/app/src/i18n/resources/en.ts
 +++ b/packages/app/src/i18n/resources/en.ts
 @@ -2483,6 +2483,25 @@ export const en = {
@@ -3746,7 +3746,7 @@ index 88f75a0..e8f6110 100644
    review: {
      feedback: {
        send: "Send feedback ({{count}})",
-@@ -2911,6 +2930,10 @@ export const en = {
+@@ -2929,6 +2948,10 @@ export const en = {
      },
      general: {
        title: "General",
@@ -3756,9 +3756,9 @@ index 88f75a0..e8f6110 100644
 +      },
        sending: "Sending",
        setup: {
-         label: "First-run setup",
+         label: "Setup",
 diff --git a/packages/app/src/i18n/resources/es.ts b/packages/app/src/i18n/resources/es.ts
-index b511d9b..eef8e77 100644
+index 3ab451a..fd4e1d0 100644
 --- a/packages/app/src/i18n/resources/es.ts
 +++ b/packages/app/src/i18n/resources/es.ts
 @@ -2509,6 +2509,25 @@ export const es: TranslationResources = {
@@ -3797,9 +3797,9 @@ index b511d9b..eef8e77 100644
 +      },
        sending: "Envío",
        setup: {
-         label: "Configuración inicial",
+         label: "Configuración",
 diff --git a/packages/app/src/i18n/resources/fr.ts b/packages/app/src/i18n/resources/fr.ts
-index c6a3107..1a63bcf 100644
+index f7a2453..624b179 100644
 --- a/packages/app/src/i18n/resources/fr.ts
 +++ b/packages/app/src/i18n/resources/fr.ts
 @@ -2507,6 +2507,25 @@ export const fr: TranslationResources = {
@@ -3838,9 +3838,9 @@ index c6a3107..1a63bcf 100644
 +      },
        sending: "Envoi",
        setup: {
-         label: "Configuration initiale",
+         label: "Configuration",
 diff --git a/packages/app/src/i18n/resources/ja.ts b/packages/app/src/i18n/resources/ja.ts
-index 5632da0..6f58daa 100644
+index 1f81ec2..9b2191e 100644
 --- a/packages/app/src/i18n/resources/ja.ts
 +++ b/packages/app/src/i18n/resources/ja.ts
 @@ -2477,6 +2477,25 @@ export const ja: TranslationResources = {
@@ -3879,9 +3879,9 @@ index 5632da0..6f58daa 100644
 +      },
        sending: "送信",
        setup: {
-         label: "初回セットアップ",
+         label: "セットアップ",
 diff --git a/packages/app/src/i18n/resources/ko.ts b/packages/app/src/i18n/resources/ko.ts
-index 0cfa9bd..cc7a72a 100644
+index a28d5db..887b080 100644
 --- a/packages/app/src/i18n/resources/ko.ts
 +++ b/packages/app/src/i18n/resources/ko.ts
 @@ -2465,6 +2465,25 @@ export const ko: TranslationResources = {
@@ -3920,9 +3920,9 @@ index 0cfa9bd..cc7a72a 100644
 +      },
        sending: "전송",
        setup: {
-         label: "초기 설정",
+         label: "설정",
 diff --git a/packages/app/src/i18n/resources/pt-BR.ts b/packages/app/src/i18n/resources/pt-BR.ts
-index af6f127..9db155d 100644
+index 937adde..c4c3083 100644
 --- a/packages/app/src/i18n/resources/pt-BR.ts
 +++ b/packages/app/src/i18n/resources/pt-BR.ts
 @@ -2493,6 +2493,25 @@ export const ptBR: TranslationResources = {
@@ -3961,9 +3961,9 @@ index af6f127..9db155d 100644
 +      },
        sending: "Envio",
        setup: {
-         label: "Configuração inicial",
+         label: "Configuração",
 diff --git a/packages/app/src/i18n/resources/ru.ts b/packages/app/src/i18n/resources/ru.ts
-index 6a8a25c..4c22f14 100644
+index 7066f7d..c7d401b 100644
 --- a/packages/app/src/i18n/resources/ru.ts
 +++ b/packages/app/src/i18n/resources/ru.ts
 @@ -2494,6 +2494,25 @@ export const ru: TranslationResources = {
@@ -4002,9 +4002,9 @@ index 6a8a25c..4c22f14 100644
 +      },
        sending: "Отправка",
        setup: {
-         label: "Первоначальная настройка",
+         label: "Настройка",
 diff --git a/packages/app/src/i18n/resources/zh-CN.ts b/packages/app/src/i18n/resources/zh-CN.ts
-index 763e8b2..2df72ff 100644
+index da432a2..a1e46c0 100644
 --- a/packages/app/src/i18n/resources/zh-CN.ts
 +++ b/packages/app/src/i18n/resources/zh-CN.ts
 @@ -2429,6 +2429,25 @@ export const zhCN: TranslationResources = {
@@ -4043,7 +4043,7 @@ index 763e8b2..2df72ff 100644
 +      },
        sending: "发送",
        setup: {
-         label: "首次设置",
+         label: "设置",
 diff --git a/packages/app/src/panels/agent-tracks.tsx b/packages/app/src/panels/agent-tracks.tsx
 index c4abe7a..ee19265 100644
 --- a/packages/app/src/panels/agent-tracks.tsx
@@ -4081,7 +4081,7 @@ index c4abe7a..ee19265 100644
        <AgentTaskList tasks={tasks} />
        <SubagentsTrack
 diff --git a/packages/app/src/screens/settings-screen.tsx b/packages/app/src/screens/settings-screen.tsx
-index 0eeab2b..88408ec 100644
+index f3be1c9..a53340e 100644
 --- a/packages/app/src/screens/settings-screen.tsx
 +++ b/packages/app/src/screens/settings-screen.tsx
 @@ -5,7 +5,7 @@ import { useHardwareKeyboardPresent } from "@/keyboard";
@@ -4093,24 +4093,23 @@ index 0eeab2b..88408ec 100644
  import { useNavigation, useRouter } from "expo-router";
  import { useFocusEffect, usePreventRemove } from "expo-router/react-navigation";
  import { useSafeAreaInsets } from "react-native-safe-area-context";
-@@ -37,7 +37,9 @@ import {
+@@ -37,6 +37,7 @@ import {
    Layers,
    Laptop,
  } from "lucide-react-native";
 +import { syncRotationDelay } from "@/android/rotation-delay";
  import { DropdownTrigger } from "@/components/ui/dropdown-trigger";
-+import { Switch } from "@/components/ui/switch";
  import { ComboboxTrigger, type ComboboxTriggerState } from "@/components/ui/combobox-trigger";
  import { SidebarHeaderRow } from "@/components/sidebar/sidebar-header-row";
- import { HostPicker as SharedHostPicker } from "@/components/hosts/host-picker";
-@@ -350,12 +352,39 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
+@@ -357,6 +358,7 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
              </DropdownMenuContent>
            </DropdownMenu>
          </View>
 +        {Platform.OS === "android" ? <AutoRotateRow /> : null}
          {isNative ? null : <ShowSetupAgainRow />}
-       </View>
-     </SettingsSection>
+         <PluginExecutionBypassRow />
+       </SettingsCard>
+@@ -364,6 +366,32 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
    );
  }
  
@@ -4144,7 +4143,7 @@ index 0eeab2b..88408ec 100644
    const { t } = useTranslation();
    const openOnboarding = useOpenOnboarding();
 diff --git a/packages/app/src/stores/session-store.ts b/packages/app/src/stores/session-store.ts
-index a35e657..92908e5 100644
+index c4c5eed..5deb59f 100644
 --- a/packages/app/src/stores/session-store.ts
 +++ b/packages/app/src/stores/session-store.ts
 @@ -39,6 +39,8 @@ import type {
@@ -4301,10 +4300,10 @@ index 05e3c9a..b74afc2 100644
      title: snapshot.title ?? null,
      cwd: snapshot.cwd,
 diff --git a/packages/client/src/daemon-client-core.ts b/packages/client/src/daemon-client-core.ts
-index 9787dfb..d5ed854 100644
+index 1e1ba54..9000460 100644
 --- a/packages/client/src/daemon-client-core.ts
 +++ b/packages/client/src/daemon-client-core.ts
-@@ -853,6 +853,10 @@ export type ProviderSubagentListPayload = Extract<
+@@ -855,6 +855,10 @@ export type ProviderSubagentListPayload = Extract<
    SessionOutboundMessage,
    { type: "agent.provider_subagents.list.response" }
  >["payload"];
@@ -4315,7 +4314,7 @@ index 9787dfb..d5ed854 100644
  export type ProviderSubagentTimelinePayload = Extract<
    SessionOutboundMessage,
    { type: "agent.provider_subagents.timeline.get.response" }
-@@ -4488,6 +4492,34 @@ export class DaemonClientCore {
+@@ -4491,6 +4495,34 @@ export class DaemonClientCore {
      }
    }
  
@@ -4474,7 +4473,7 @@ index 97f44c1..7c7c3e6 100644
      return true;
    });
 diff --git a/packages/protocol/src/messages.ts b/packages/protocol/src/messages.ts
-index e791744..b4d3cd6 100644
+index 9821e80..0929e26 100644
 --- a/packages/protocol/src/messages.ts
 +++ b/packages/protocol/src/messages.ts
 @@ -560,6 +560,8 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
@@ -4539,7 +4538,7 @@ index e791744..b4d3cd6 100644
    lastError: z.string().optional(),
    title: z.string().nullable(),
    labels: z.record(z.string(), z.string()).default({}),
-@@ -2336,6 +2377,12 @@ export const AgentQueuePromoteRequestMessageSchema = z.object({
+@@ -2339,6 +2380,12 @@ export const AgentQueuePromoteRequestMessageSchema = z.object({
    requestId: z.string(),
  });
  
@@ -4552,7 +4551,7 @@ index e791744..b4d3cd6 100644
  export const ProviderSubagentTimelineRequestMessageSchema = z.object({
    type: z.literal("agent.provider_subagents.timeline.get.request"),
    parentAgentId: z.string(),
-@@ -3950,6 +3997,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
+@@ -3953,6 +4000,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
    FetchAgentTimelineRequestMessageSchema,
    AgentTimelineSearchRequestMessageSchema,
    AgentTimelineListPromptsRequestMessageSchema,
@@ -4560,7 +4559,7 @@ index e791744..b4d3cd6 100644
    ProviderSubagentListRequestMessageSchema,
    AgentBackgroundWorkListRequestMessageSchema,
    AgentBackgroundWorkStopRequestMessageSchema,
-@@ -5686,6 +5734,49 @@ export const AgentQueuePromoteResponseMessageSchema = z.object({
+@@ -5689,6 +5737,49 @@ export const AgentQueuePromoteResponseMessageSchema = z.object({
    }),
  });
  
@@ -4610,7 +4609,7 @@ index e791744..b4d3cd6 100644
  export const ProviderSubagentTimelineResponseMessageSchema = z.object({
    type: z.literal("agent.provider_subagents.timeline.get.response"),
    payload: z.object({
-@@ -8298,6 +8389,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
+@@ -8301,6 +8392,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
    AgentTimelineRewindMessageSchema,
    AgentTimelineSearchResponseMessageSchema,
    AgentTimelineListPromptsResponseMessageSchema,
@@ -4869,7 +4868,7 @@ index a608026..532d13e 100644
  }
  
 diff --git a/packages/server/src/server/agent/agent-manager.ts b/packages/server/src/server/agent/agent-manager.ts
-index ed18fd2..a0cfe73 100644
+index dbed090..3182beb 100644
 --- a/packages/server/src/server/agent/agent-manager.ts
 +++ b/packages/server/src/server/agent/agent-manager.ts
 @@ -44,6 +44,8 @@ import {
@@ -4881,7 +4880,7 @@ index ed18fd2..a0cfe73 100644
    type AgentLaunchContext,
    type AgentSlashCommand,
    type AgentMode,
-@@ -720,6 +722,8 @@ interface ManagedAgentBase {
+@@ -722,6 +724,8 @@ interface ManagedAgentBase {
    lastUsage?: AgentUsage;
    /** Provider-owned session metrics, replaced whole on every provider update. */
    sessionMetrics?: AgentMetric[];
@@ -4890,7 +4889,7 @@ index ed18fd2..a0cfe73 100644
    lastError?: string;
    /**
     * Set when a timeline write the run did not wait for failed, so the history is missing items.
-@@ -1089,6 +1093,11 @@ function detachedAgentLabelPatch(labels: Record<string, string>): AgentLabelPatc
+@@ -1091,6 +1095,11 @@ function detachedAgentLabelPatch(labels: Record<string, string>): AgentLabelPatc
   */
  const RETIRED_INTERNAL_AGENT_TTL_MS = 10 * 60 * 1000;
  const RETIRED_INTERNAL_AGENT_LIMIT = 500;
@@ -4902,7 +4901,7 @@ index ed18fd2..a0cfe73 100644
  
  export interface RetiredInternalAgent {
    record: ArchivedStoredAgentRecord;
-@@ -1248,6 +1257,9 @@ export class AgentManager {
+@@ -1250,6 +1259,9 @@ export class AgentManager {
    private readonly idFactory: () => string;
    private readonly registry?: AgentStorage;
    private readonly previousStatuses = new Map<string, AgentLifecycleStatus>();
@@ -4912,7 +4911,7 @@ index ed18fd2..a0cfe73 100644
    private readonly backgroundTasks = new Set<Promise<void>>();
    private readonly agentRegistrationTasks = new Set<Promise<void>>();
    private readonly inFlightAgentCloses = new Map<string, Promise<void>>();
-@@ -3780,6 +3792,18 @@ export class AgentManager {
+@@ -3782,6 +3794,18 @@ export class AgentManager {
        this.withLiveInteractiveSessionUnlocked(
          agentId,
          async (agent) => {
@@ -4931,7 +4930,7 @@ index ed18fd2..a0cfe73 100644
            const notice = (await agent.session.setMode(modeId)) ?? null;
            await this.drainSessionEvents(agentId);
            const currentMode = (await agent.session.getCurrentMode()) ?? modeId;
-@@ -4712,7 +4736,7 @@ export class AgentManager {
+@@ -4714,7 +4738,7 @@ export class AgentManager {
          });
          agent.pendingReplacement = false;
          if (!agent.activeForegroundTurnId) agent.lifecycle = "idle";
@@ -4940,7 +4939,7 @@ index ed18fd2..a0cfe73 100644
          throw error;
        }
        agent.pendingReplacement = false;
-@@ -4740,7 +4764,7 @@ export class AgentManager {
+@@ -4742,7 +4766,7 @@ export class AgentManager {
          this.finalizeForegroundTurn(agent);
        } finally {
          // A steer waiting on this start is released only once the run is cleared.
@@ -4949,7 +4948,7 @@ index ed18fd2..a0cfe73 100644
        }
        throw error;
      }
-@@ -5004,7 +5028,7 @@ export class AgentManager {
+@@ -5006,7 +5030,7 @@ export class AgentManager {
          if (turnStream) {
            this.runs.deleteWaiter(agent, turnStream.waiter);
          }
@@ -4958,7 +4957,7 @@ index ed18fd2..a0cfe73 100644
          if (!agent.activeForegroundTurnId) {
            await this.refreshRuntimeInfo(agent);
          }
-@@ -5066,6 +5090,24 @@ export class AgentManager {
+@@ -5068,6 +5092,24 @@ export class AgentManager {
      agent.activeTurnStartedAt = startedAt;
    }
  
@@ -4983,7 +4982,7 @@ index ed18fd2..a0cfe73 100644
    private applyActiveTurnTerminal(
      agent: ActiveManagedAgent,
      turnId?: string,
-@@ -5570,13 +5612,25 @@ export class AgentManager {
+@@ -5578,13 +5620,25 @@ export class AgentManager {
          reason: "interrupted",
          turnId: runTurnId,
        });
@@ -5011,7 +5010,7 @@ index ed18fd2..a0cfe73 100644
        if (!agent.pendingReplacement) {
          agent.lifecycle = "idle";
          this.touchUpdatedAt(agent);
-@@ -5690,7 +5744,7 @@ export class AgentManager {
+@@ -5698,7 +5752,7 @@ export class AgentManager {
            await this.persistRewoundSession(agent);
          }
        } finally {
@@ -5020,7 +5019,7 @@ index ed18fd2..a0cfe73 100644
        }
        // Reloading takes the agent's lifecycle lane, so it runs after the rewind releases the run.
        if (outcome === "unreported") await this.settleUnreportedRewind(agent);
-@@ -6509,7 +6563,13 @@ export class AgentManager {
+@@ -6517,7 +6571,13 @@ export class AgentManager {
        owner: options?.owner,
        launchEnv: options?.launchEnv,
        session,
@@ -5035,7 +5034,7 @@ index ed18fd2..a0cfe73 100644
        config,
        // What the session opened with. Provider defaults edited later reach it when it next opens.
        effectiveOptions,
-@@ -6553,6 +6613,7 @@ export class AgentManager {
+@@ -6561,6 +6621,7 @@ export class AgentManager {
      await this.timeline.settled({ agentId: agent.id });
      this.agents.delete(agent.id);
      this.previousStatuses.delete(agent.id);
@@ -5043,7 +5042,7 @@ index ed18fd2..a0cfe73 100644
      if (agent.unsubscribeSession) {
        agent.unsubscribeSession();
        agent.unsubscribeSession = null;
-@@ -6645,9 +6706,28 @@ export class AgentManager {
+@@ -6653,9 +6714,28 @@ export class AgentManager {
        .then(async () => {
          const current = this.agents.get(agentId);
          if (!current) {
@@ -5072,7 +5071,7 @@ index ed18fd2..a0cfe73 100644
            return;
          }
          this.logger.trace(
-@@ -6720,6 +6800,7 @@ export class AgentManager {
+@@ -6728,6 +6808,7 @@ export class AgentManager {
            ? this.backgroundWork.clear(agent.id)
            : this.backgroundWork.apply(agent.id, event.items);
        this.publishBackgroundWork(agent.id, items);
@@ -5080,7 +5079,7 @@ index ed18fd2..a0cfe73 100644
        return;
      }
      // Resolve notice membership before selecting the foreground run's waiters.
-@@ -7097,7 +7178,6 @@ export class AgentManager {
+@@ -7105,7 +7186,6 @@ export class AgentManager {
          this.emitState(agent);
          return undefined;
        case "session_metrics_updated":
@@ -5088,7 +5087,7 @@ index ed18fd2..a0cfe73 100644
          agent.sessionMetrics = sanitizeAgentMetrics(event.metrics);
          flags.shouldDispatchEvent = false;
          this.emitState(agent);
-@@ -7105,9 +7185,7 @@ export class AgentManager {
+@@ -7113,9 +7193,7 @@ export class AgentManager {
        case "mode_changed":
          this.applyObservedMode(agent, event.currentModeId);
          agent.availableModes = event.availableModes;
@@ -5099,7 +5098,7 @@ index ed18fd2..a0cfe73 100644
          flags.shouldDispatchEvent = false;
          this.emitState(agent);
          return undefined;
-@@ -7115,8 +7193,7 @@ export class AgentManager {
+@@ -7123,8 +7201,7 @@ export class AgentManager {
          agent.runtimeInfo = event.runtimeInfo;
          if (!agent.persistence && event.runtimeInfo.sessionId) {
            agent.persistence = normalizePersistenceForConfig(
@@ -5109,7 +5108,7 @@ index ed18fd2..a0cfe73 100644
            );
          }
          this.applyObservedMode(agent, event.runtimeInfo.modeId ?? agent.currentModeId);
-@@ -7126,6 +7203,18 @@ export class AgentManager {
+@@ -7134,6 +7211,18 @@ export class AgentManager {
        case "thinking_option_changed":
          this.onStreamThinkingOptionChanged({ agent, event, flags });
          return undefined;
@@ -5128,7 +5127,7 @@ index ed18fd2..a0cfe73 100644
        case "options_changed":
          this.onStreamOptionsChanged({ agent, patch: event.patch, flags });
          return undefined;
-@@ -7171,7 +7260,6 @@ export class AgentManager {
+@@ -7179,7 +7268,6 @@ export class AgentManager {
          return undefined;
      }
    }
@@ -5136,7 +5135,7 @@ index ed18fd2..a0cfe73 100644
    private onStreamThreadStarted(agent: ActiveManagedAgent): void {
      const previousSessionId = agent.persistence?.sessionId ?? null;
      this.refreshSessionPersistence(agent);
-@@ -7792,6 +7880,98 @@ export class AgentManager {
+@@ -7805,6 +7893,98 @@ export class AgentManager {
      }
    }
  
@@ -5235,7 +5234,7 @@ index ed18fd2..a0cfe73 100644
    private checkAndSetAttention(agent: ManagedAgent): void {
      const previousStatus = this.previousStatuses.get(agent.id);
      const currentStatus = agent.lifecycle;
-@@ -7799,11 +7979,17 @@ export class AgentManager {
+@@ -7812,11 +7992,17 @@ export class AgentManager {
      // Track the new status
      this.previousStatuses.set(agent.id, currentStatus);
  
@@ -5253,7 +5252,7 @@ index ed18fd2..a0cfe73 100644
        this.raiseErrorAttention(agent);
        return;
      }
-@@ -7818,6 +8004,26 @@ export class AgentManager {
+@@ -7831,6 +8017,26 @@ export class AgentManager {
      }
  
      if (finished) {
@@ -5281,14 +5280,15 @@ index ed18fd2..a0cfe73 100644
          requiresAttention: true,
          attentionReason: "finished",
 diff --git a/packages/server/src/server/agent/agent-messages/envelope.ts b/packages/server/src/server/agent/agent-messages/envelope.ts
-index e9933df..2af125e 100644
+index 003c257..70fb20b 100644
 --- a/packages/server/src/server/agent/agent-messages/envelope.ts
 +++ b/packages/server/src/server/agent/agent-messages/envelope.ts
-@@ -277,7 +277,14 @@ export function envelopeMessage(
+@@ -277,8 +277,14 @@ export function envelopeMessage(
  export function projectAgentMessages(item: AgentTimelineItem): AgentTimelineItem[] {
    if (item.type !== "user_message") return [item];
    const messages = parseAgentMessages(item.text);
--  return messages ? messages.map((message) => projectAgentMessage(item, message)) : [item];
+-  if (!messages) return [item];
+-  return messages.map((message) => projectAgentMessage(item, message));
 +  if (messages) return messages.map((message) => projectAgentMessage(item, message));
 +  // A message that is nothing but a harness envelope is context the agent's own
 +  // runtime injected, not something a person typed; keep it out of the timeline
@@ -5300,7 +5300,7 @@ index e9933df..2af125e 100644
  }
  
  const AGENT_MESSAGE_CALL = "paseo-agent-message:";
-@@ -363,3 +370,17 @@ function projectAgentMessage(
+@@ -366,3 +372,17 @@ function projectAgentMessage(
  export function formatSystemNotificationPrompt(body: string): string {
    return formatAgentMessage({ id: randomUUID(), source: { kind: "schedule" }, text: body });
  }
@@ -22577,10 +22577,10 @@ index 0000000..90ff852
 +  }
 +}
 diff --git a/packages/server/src/server/agent/providers/claude/agent.test.ts b/packages/server/src/server/agent/providers/claude/agent.test.ts
-index f4e5b9d..c3c68d3 100644
+index d4484b2..e719e7b 100644
 --- a/packages/server/src/server/agent/providers/claude/agent.test.ts
 +++ b/packages/server/src/server/agent/providers/claude/agent.test.ts
-@@ -4809,6 +4809,634 @@ describe("ClaudeAgentSession context window usage", () => {
+@@ -4812,6 +4812,634 @@ describe("ClaudeAgentSession context window usage", () => {
    });
  });
  
@@ -23216,7 +23216,7 @@ index f4e5b9d..c3c68d3 100644
    test("preserves alwaysLoad on stdio servers", () => {
      expect(
 diff --git a/packages/server/src/server/agent/providers/claude/agent.ts b/packages/server/src/server/agent/providers/claude/agent.ts
-index 0a0d1f7..afb40ae 100644
+index 663fb1f..b5c8e8a 100644
 --- a/packages/server/src/server/agent/providers/claude/agent.ts
 +++ b/packages/server/src/server/agent/providers/claude/agent.ts
 @@ -43,9 +43,12 @@ import {
@@ -23281,7 +23281,7 @@ index 0a0d1f7..afb40ae 100644
      );
      const handle = options.handle;
  
-@@ -3162,7 +3191,7 @@ class ClaudeAgentSession implements AgentSession {
+@@ -3163,7 +3192,7 @@ class ClaudeAgentSession implements AgentSession {
        this.cachedRuntimeInfo = null;
      }
      this.contextUsage.setInitialContextWindowMaxTokens(
@@ -23290,7 +23290,7 @@ index 0a0d1f7..afb40ae 100644
      );
      this.lastOptionsModel = normalizedModelId ?? this.lastOptionsModel;
      this.lastRuntimeModel = null;
-@@ -4241,6 +4270,24 @@ class ClaudeAgentSession implements AgentSession {
+@@ -4256,6 +4285,24 @@ class ClaudeAgentSession implements AgentSession {
      };
    }
  
@@ -23315,7 +23315,7 @@ index 0a0d1f7..afb40ae 100644
    private buildSdkEnv() {
      return createProviderEnv({
        baseEnv: process.env,
-@@ -5279,6 +5326,12 @@ class ClaudeAgentSession implements AgentSession {
+@@ -5290,6 +5337,12 @@ class ClaudeAgentSession implements AgentSession {
  
      this.forgetStartedMessage(message);
  
@@ -23328,7 +23328,7 @@ index 0a0d1f7..afb40ae 100644
      switch (message.type) {
        case "system":
          this.appendSystemMessageEvents(message, events);
-@@ -5296,6 +5349,7 @@ class ClaudeAgentSession implements AgentSession {
+@@ -5307,6 +5360,7 @@ class ClaudeAgentSession implements AgentSession {
            events.push({ type: "timeline", item, provider: "claude" });
          }
          this.appendSidechainResultEvents(message, events);
@@ -23336,7 +23336,7 @@ index 0a0d1f7..afb40ae 100644
          break;
        }
        case "stream_event":
-@@ -5322,6 +5376,200 @@ class ClaudeAgentSession implements AgentSession {
+@@ -5333,6 +5387,200 @@ class ClaudeAgentSession implements AgentSession {
      this.permissionClearingSteerUuids.delete(lifecycle.commandUuid);
    }
  
@@ -23537,7 +23537,7 @@ index 0a0d1f7..afb40ae 100644
    private appendTaskStateEvent(message: SDKMessage, events: AgentStreamEvent[]): void {
      const item = this.taskState.observe(message);
      if (item) events.push({ type: "timeline", provider: "claude", item });
-@@ -5684,12 +5932,9 @@ class ClaudeAgentSession implements AgentSession {
+@@ -5701,12 +5949,9 @@ class ClaudeAgentSession implements AgentSession {
      );
      this.appendTurnOutcomeEvents(message, metrics.turn, events);
      if (metrics.session?.length) {
@@ -23552,7 +23552,7 @@ index 0a0d1f7..afb40ae 100644
    }
  
    private appendTurnOutcomeEvents(
-@@ -7343,6 +7588,146 @@ function readClaudeReplayTaskDeclaration(
+@@ -7360,6 +7605,146 @@ function readClaudeReplayTaskDeclaration(
    };
  }
  
@@ -34147,7 +34147,7 @@ index e95cacc..9125866 100644
        const subscriptions = store.getActiveSubscriptions();
        const tokens = subscriptions
 diff --git a/packages/server/src/server/session.ts b/packages/server/src/server/session.ts
-index f2128ba..552513b 100644
+index 8775ba2..c6fb933 100644
 --- a/packages/server/src/server/session.ts
 +++ b/packages/server/src/server/session.ts
 @@ -26,6 +26,19 @@ import type {
@@ -34170,7 +34170,7 @@ index f2128ba..552513b 100644
  import type {
    AgentActiveTurnBehavior,
    CreationSnapshot,
-@@ -3425,6 +3438,8 @@ export class Session {
+@@ -3435,6 +3448,8 @@ export class Session {
          return this.handleAgentTimelineSearchRequest(msg, source);
        case "agent.timeline.list_prompts.request":
          return this.handleAgentTimelineListPromptsRequest(msg, source);
@@ -34179,7 +34179,7 @@ index f2128ba..552513b 100644
        case "agent.provider_subagents.list.request":
          return this.handleProviderSubagentListRequest(msg);
        case "agent.background_work.list.request":
-@@ -9508,6 +9523,54 @@ export class Session {
+@@ -9518,6 +9533,54 @@ export class Session {
      }
    }
  
@@ -34293,10 +34293,10 @@ index df75ba7..e490acc 100644
 +  });
  });
 diff --git a/packages/server/src/server/websocket-server.ts b/packages/server/src/server/websocket-server.ts
-index bdc3833..0a8944e 100644
+index 528c1bd..9eaafec 100644
 --- a/packages/server/src/server/websocket-server.ts
 +++ b/packages/server/src/server/websocket-server.ts
-@@ -3361,6 +3361,7 @@ export class VoiceAssistantWebSocketServer {
+@@ -3362,6 +3362,7 @@ export class VoiceAssistantWebSocketServer {
        permissionRequest: findLatestPermissionRequest(agent.pendingPermissions),
      });
  
@@ -34304,7 +34304,7 @@ index bdc3833..0a8944e 100644
      const plan = this.planOncePerUnreadFinish(
        params,
        computeNotificationPlan({
-@@ -3368,6 +3369,7 @@ export class VoiceAssistantWebSocketServer {
+@@ -3369,6 +3370,7 @@ export class VoiceAssistantWebSocketServer {
          focusTarget: { kind: "agent", id: params.agentId },
          pushEligible: isPushEligibleAttentionReason(params.reason),
          nowMs,
@@ -34312,7 +34312,7 @@ index bdc3833..0a8944e 100644
        }),
      );
  
-@@ -3380,9 +3382,10 @@ export class VoiceAssistantWebSocketServer {
+@@ -3381,9 +3383,10 @@ export class VoiceAssistantWebSocketServer {
      }
  
      for (const { ws } of clientEntries) {
@@ -34326,7 +34326,7 @@ index bdc3833..0a8944e 100644
        const timestamp = new Date().toISOString();
        const connection = this.sessions.get(ws);
        const attentionPayload = {
-@@ -3434,9 +3437,9 @@ export class VoiceAssistantWebSocketServer {
+@@ -3435,9 +3438,9 @@ export class VoiceAssistantWebSocketServer {
      }
      const unreadFinishAt = params.attentionTimestamp.getTime();
      if (this.notifiedUnreadFinishAt.get(params.agentId) === unreadFinishAt) {
@@ -34338,7 +34338,7 @@ index bdc3833..0a8944e 100644
        this.notifiedUnreadFinishAt.set(params.agentId, unreadFinishAt);
      }
      return plan;
-@@ -3481,11 +3484,13 @@ export class VoiceAssistantWebSocketServer {
+@@ -3482,11 +3485,13 @@ export class VoiceAssistantWebSocketServer {
      const nowMs = Date.now();
      const workspaceId = params.workspaceId;
  
@@ -34352,7 +34352,7 @@ index bdc3833..0a8944e 100644
      });
  
      const title = terminalAttentionTitle(params.reason);
-@@ -3515,9 +3520,10 @@ export class VoiceAssistantWebSocketServer {
+@@ -3516,9 +3521,10 @@ export class VoiceAssistantWebSocketServer {
      }
  
      for (const { ws } of clientEntries) {

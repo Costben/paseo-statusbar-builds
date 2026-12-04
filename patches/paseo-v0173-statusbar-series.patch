@@ -1,5 +1,5 @@
 diff --git a/packages/app/app.config.js b/packages/app/app.config.js
-index 600fea5..1f43e91 100644
+index 6312f37..95eca52 100644
 --- a/packages/app/app.config.js
 +++ b/packages/app/app.config.js
 @@ -1,6 +1,7 @@
@@ -20,7 +20,7 @@ index 600fea5..1f43e91 100644
  const withAndroidScroll = require("./modules/paseo-scroll/app.plugin");
  const withAndroidDisplayMetrics = require("./modules/paseo-display-metrics/app.plugin");
  const { getNativeReleaseVersion } = require("./native-release-version");
-@@ -145,12 +149,21 @@ export default {
+@@ -147,12 +151,21 @@ export default {
        searchPaths: ["../../node_modules", "./node_modules"],
      },
      plugins: [
@@ -730,7 +730,7 @@ index 0000000..ed1765b
 +  }
 +}
 diff --git a/packages/app/src/app/_layout.tsx b/packages/app/src/app/_layout.tsx
-index 319426e..7e6b8da 100644
+index d82ef46..578f7bc 100644
 --- a/packages/app/src/app/_layout.tsx
 +++ b/packages/app/src/app/_layout.tsx
 @@ -32,6 +32,7 @@ import {
@@ -741,7 +741,7 @@ index 319426e..7e6b8da 100644
  import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
  import { KeyboardProvider } from "react-native-keyboard-controller";
  import { StyleSheet, useUnistyles } from "react-native-unistyles";
-@@ -1025,6 +1026,7 @@ function RootAppTree() {
+@@ -1027,6 +1028,7 @@ function RootAppTree() {
        onTouchStart={reportNativeUserActivity}
        onTouchEnd={reportNativeUserActivity}
      >
@@ -1455,7 +1455,7 @@ index 0000000..8a8646e
 +  return total;
 +}
 diff --git a/packages/app/src/composer/draft/workspace-tab.tsx b/packages/app/src/composer/draft/workspace-tab.tsx
-index 223285a..64d13c3 100644
+index 75a4ab1..c1917a7 100644
 --- a/packages/app/src/composer/draft/workspace-tab.tsx
 +++ b/packages/app/src/composer/draft/workspace-tab.tsx
 @@ -10,6 +10,7 @@ import invariant from "tiny-invariant";
@@ -2077,7 +2077,7 @@ index 0000000..213410e
 +  );
 +}
 diff --git a/packages/app/src/composer/index.tsx b/packages/app/src/composer/index.tsx
-index 20350da..0553d38 100644
+index 8f04e57..13cf56e 100644
 --- a/packages/app/src/composer/index.tsx
 +++ b/packages/app/src/composer/index.tsx
 @@ -82,6 +82,8 @@ import {
@@ -2111,7 +2111,7 @@ index 20350da..0553d38 100644
      };
    };
  }
-@@ -1713,10 +1723,10 @@ function ComposerContentImpl({
+@@ -1715,10 +1725,10 @@ function ComposerContentImpl({
          agentIdRef.current,
          text,
          submitAttachments,
@@ -2124,7 +2124,7 @@ index 20350da..0553d38 100644
    );
  
    useEffect(() => {
-@@ -1825,6 +1835,7 @@ function ComposerContentImpl({
+@@ -1827,6 +1837,7 @@ function ComposerContentImpl({
      appSettings.sendBehavior,
      hasPendingPermission,
      supportsQueue,
@@ -2132,7 +2132,7 @@ index 20350da..0553d38 100644
    );
    const hasAgent = agentState.status !== null;
  
-@@ -2301,19 +2312,33 @@ function ComposerContentImpl({
+@@ -2305,19 +2316,33 @@ function ComposerContentImpl({
      ],
    );
  
@@ -2176,7 +2176,7 @@ index 20350da..0553d38 100644
          </View>
        ) : null,
      [
-@@ -2325,6 +2350,7 @@ function ComposerContentImpl({
+@@ -2329,6 +2354,7 @@ function ComposerContentImpl({
        agentState.totalCostUsd,
        agentState.sessionMetrics,
        controlSizing,
@@ -2184,7 +2184,7 @@ index 20350da..0553d38 100644
      ],
    );
  
-@@ -2720,6 +2746,7 @@ function ComposerContentImpl({
+@@ -2724,6 +2750,7 @@ function ComposerContentImpl({
          disabled={isSubmitLoading}
          leftContent={leftContent}
          beforeVoiceContent={beforeVoiceContent}
@@ -2192,7 +2192,7 @@ index 20350da..0553d38 100644
          voiceModeContent={voiceModeContent}
          activeActionContent={activeActionContent}
          voiceServerId={serverId}
-@@ -2905,6 +2932,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2909,6 +2936,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
      alignItems: "center",
      gap: TOOLBAR_CONTROL_GAP,
    },
@@ -2495,7 +2495,7 @@ index 4a17790..d455e84 100644
      // COMPAT(toolCallDetailLevel): replaced by chatDisplay in v0.13, remove after 2027-04-24.
      toolCallDetailLevel: z
 diff --git a/packages/app/src/i18n/resources/ar.ts b/packages/app/src/i18n/resources/ar.ts
-index 1053193..02eab54 100644
+index 52ce158..57002c3 100644
 --- a/packages/app/src/i18n/resources/ar.ts
 +++ b/packages/app/src/i18n/resources/ar.ts
 @@ -2813,6 +2813,10 @@ export const ar: TranslationResources = {
@@ -2508,12 +2508,12 @@ index 1053193..02eab54 100644
 +      },
        sending: "الإرسال",
        setup: {
-         label: "الإعداد الأولي",
+         label: "الإعداد",
 diff --git a/packages/app/src/i18n/resources/en.ts b/packages/app/src/i18n/resources/en.ts
-index 88f75a0..b82e196 100644
+index 3b9ba5b..b556994 100644
 --- a/packages/app/src/i18n/resources/en.ts
 +++ b/packages/app/src/i18n/resources/en.ts
-@@ -2911,6 +2911,10 @@ export const en = {
+@@ -2929,6 +2929,10 @@ export const en = {
      },
      general: {
        title: "General",
@@ -2523,9 +2523,9 @@ index 88f75a0..b82e196 100644
 +      },
        sending: "Sending",
        setup: {
-         label: "First-run setup",
+         label: "Setup",
 diff --git a/packages/app/src/i18n/resources/es.ts b/packages/app/src/i18n/resources/es.ts
-index b511d9b..aec09cf 100644
+index 3ab451a..95e71d5 100644
 --- a/packages/app/src/i18n/resources/es.ts
 +++ b/packages/app/src/i18n/resources/es.ts
 @@ -2835,6 +2835,10 @@ export const es: TranslationResources = {
@@ -2538,9 +2538,9 @@ index b511d9b..aec09cf 100644
 +      },
        sending: "Envío",
        setup: {
-         label: "Configuración inicial",
+         label: "Configuración",
 diff --git a/packages/app/src/i18n/resources/fr.ts b/packages/app/src/i18n/resources/fr.ts
-index c6a3107..a314677 100644
+index f7a2453..da583f7 100644
 --- a/packages/app/src/i18n/resources/fr.ts
 +++ b/packages/app/src/i18n/resources/fr.ts
 @@ -2836,6 +2836,10 @@ export const fr: TranslationResources = {
@@ -2553,9 +2553,9 @@ index c6a3107..a314677 100644
 +      },
        sending: "Envoi",
        setup: {
-         label: "Configuration initiale",
+         label: "Configuration",
 diff --git a/packages/app/src/i18n/resources/ja.ts b/packages/app/src/i18n/resources/ja.ts
-index 5632da0..dadb062 100644
+index 1f81ec2..f117338 100644
 --- a/packages/app/src/i18n/resources/ja.ts
 +++ b/packages/app/src/i18n/resources/ja.ts
 @@ -2803,6 +2803,10 @@ export const ja: TranslationResources = {
@@ -2568,9 +2568,9 @@ index 5632da0..dadb062 100644
 +      },
        sending: "送信",
        setup: {
-         label: "初回セットアップ",
+         label: "セットアップ",
 diff --git a/packages/app/src/i18n/resources/ko.ts b/packages/app/src/i18n/resources/ko.ts
-index 0cfa9bd..aae05ab 100644
+index a28d5db..495fcc3 100644
 --- a/packages/app/src/i18n/resources/ko.ts
 +++ b/packages/app/src/i18n/resources/ko.ts
 @@ -2789,6 +2789,10 @@ export const ko: TranslationResources = {
@@ -2583,9 +2583,9 @@ index 0cfa9bd..aae05ab 100644
 +      },
        sending: "전송",
        setup: {
-         label: "초기 설정",
+         label: "설정",
 diff --git a/packages/app/src/i18n/resources/pt-BR.ts b/packages/app/src/i18n/resources/pt-BR.ts
-index af6f127..af1d5f6 100644
+index 937adde..fb2994a 100644
 --- a/packages/app/src/i18n/resources/pt-BR.ts
 +++ b/packages/app/src/i18n/resources/pt-BR.ts
 @@ -2820,6 +2820,10 @@ export const ptBR: TranslationResources = {
@@ -2598,9 +2598,9 @@ index af6f127..af1d5f6 100644
 +      },
        sending: "Envio",
        setup: {
-         label: "Configuração inicial",
+         label: "Configuração",
 diff --git a/packages/app/src/i18n/resources/ru.ts b/packages/app/src/i18n/resources/ru.ts
-index 6a8a25c..ddde5ba 100644
+index 7066f7d..dcb29f8 100644
 --- a/packages/app/src/i18n/resources/ru.ts
 +++ b/packages/app/src/i18n/resources/ru.ts
 @@ -2823,6 +2823,10 @@ export const ru: TranslationResources = {
@@ -2613,9 +2613,9 @@ index 6a8a25c..ddde5ba 100644
 +      },
        sending: "Отправка",
        setup: {
-         label: "Первоначальная настройка",
+         label: "Настройка",
 diff --git a/packages/app/src/i18n/resources/zh-CN.ts b/packages/app/src/i18n/resources/zh-CN.ts
-index 763e8b2..4f52424 100644
+index da432a2..bb54e15 100644
 --- a/packages/app/src/i18n/resources/zh-CN.ts
 +++ b/packages/app/src/i18n/resources/zh-CN.ts
 @@ -2751,6 +2751,10 @@ export const zhCN: TranslationResources = {
@@ -2628,9 +2628,9 @@ index 763e8b2..4f52424 100644
 +      },
        sending: "发送",
        setup: {
-         label: "首次设置",
+         label: "设置",
 diff --git a/packages/app/src/screens/settings-screen.tsx b/packages/app/src/screens/settings-screen.tsx
-index 0eeab2b..88408ec 100644
+index f3be1c9..a53340e 100644
 --- a/packages/app/src/screens/settings-screen.tsx
 +++ b/packages/app/src/screens/settings-screen.tsx
 @@ -5,7 +5,7 @@ import { useHardwareKeyboardPresent } from "@/keyboard";
@@ -2642,24 +2642,23 @@ index 0eeab2b..88408ec 100644
  import { useNavigation, useRouter } from "expo-router";
  import { useFocusEffect, usePreventRemove } from "expo-router/react-navigation";
  import { useSafeAreaInsets } from "react-native-safe-area-context";
-@@ -37,7 +37,9 @@ import {
+@@ -37,6 +37,7 @@ import {
    Layers,
    Laptop,
  } from "lucide-react-native";
 +import { syncRotationDelay } from "@/android/rotation-delay";
  import { DropdownTrigger } from "@/components/ui/dropdown-trigger";
-+import { Switch } from "@/components/ui/switch";
  import { ComboboxTrigger, type ComboboxTriggerState } from "@/components/ui/combobox-trigger";
  import { SidebarHeaderRow } from "@/components/sidebar/sidebar-header-row";
- import { HostPicker as SharedHostPicker } from "@/components/hosts/host-picker";
-@@ -350,12 +352,39 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
+@@ -357,6 +358,7 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
              </DropdownMenuContent>
            </DropdownMenu>
          </View>
 +        {Platform.OS === "android" ? <AutoRotateRow /> : null}
          {isNative ? null : <ShowSetupAgainRow />}
-       </View>
-     </SettingsSection>
+         <PluginExecutionBypassRow />
+       </SettingsCard>
+@@ -364,6 +366,32 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
    );
  }
  
@@ -2693,7 +2692,7 @@ index 0eeab2b..88408ec 100644
    const { t } = useTranslation();
    const openOnboarding = useOpenOnboarding();
 diff --git a/packages/app/src/stores/session-store.ts b/packages/app/src/stores/session-store.ts
-index a35e657..92908e5 100644
+index c4c5eed..5deb59f 100644
 --- a/packages/app/src/stores/session-store.ts
 +++ b/packages/app/src/stores/session-store.ts
 @@ -39,6 +39,8 @@ import type {
@@ -2773,7 +2772,7 @@ index 05e3c9a..b74afc2 100644
      title: snapshot.title ?? null,
      cwd: snapshot.cwd,
 diff --git a/packages/protocol/src/messages.ts b/packages/protocol/src/messages.ts
-index e791744..f2d3438 100644
+index 9821e80..74800d9 100644
 --- a/packages/protocol/src/messages.ts
 +++ b/packages/protocol/src/messages.ts
 @@ -560,6 +560,8 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
