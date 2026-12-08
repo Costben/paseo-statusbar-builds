@@ -730,10 +730,10 @@ index 0000000..ed1765b
 +  }
 +}
 diff --git a/packages/app/src/app/_layout.tsx b/packages/app/src/app/_layout.tsx
-index d82ef46..578f7bc 100644
+index e751b12..dbc7d45 100644
 --- a/packages/app/src/app/_layout.tsx
 +++ b/packages/app/src/app/_layout.tsx
-@@ -32,6 +32,7 @@ import {
+@@ -33,6 +33,7 @@ import {
    useSyncExternalStore,
  } from "react";
  import { AppState, useWindowDimensions, View } from "react-native";
@@ -750,10 +750,10 @@ index d82ef46..578f7bc 100644
          <LucideProvider strokeWidth={ICON_STROKE_WIDTH}>
            <AddHostProvider>
 diff --git a/packages/app/src/components/markdown/renderer.test.ts b/packages/app/src/components/markdown/renderer.test.ts
-index b7085e5..5b5b238 100644
+index abe6190..728e5f7 100644
 --- a/packages/app/src/components/markdown/renderer.test.ts
 +++ b/packages/app/src/components/markdown/renderer.test.ts
-@@ -604,6 +604,44 @@ describe("bare URL sentence punctuation", () => {
+@@ -628,6 +628,44 @@ describe("bare URL sentence punctuation", () => {
    });
  });
  
@@ -799,10 +799,10 @@ index b7085e5..5b5b238 100644
    const source = "`src/app/[id].tsx` and `src/a+b.ts` and `README.md` and `/tmp/file.ts`";
    const withoutWorkspace = prepareMarkdownSource(source).linkRecognition.inlineCode;
 diff --git a/packages/app/src/components/markdown/source.ts b/packages/app/src/components/markdown/source.ts
-index 349d4d3..ac5ba6c 100644
+index 78fe974..40393be 100644
 --- a/packages/app/src/components/markdown/source.ts
 +++ b/packages/app/src/components/markdown/source.ts
-@@ -25,6 +25,36 @@ const FILE_NAME = String.raw`${PATH_SEGMENT}\.(?:${FILE_EXTENSIONS})`;
+@@ -71,6 +71,36 @@ const FILE_NAME = String.raw`${PATH_SEGMENT}\.(?:${FILE_EXTENSIONS})`;
  // Bare prose paths need a known extension, a line suffix, or at least two separators.
  const PROSE_PATH = String.raw`(?:${PATH_PREFIX}${HAS_PATH_LETTER}${SEPARATED_PATH}|${HAS_PATH_LETTER}(?:${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT})*[\\/]${FILE_NAME}|${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT}){2,}|${SEPARATED_PATH}(?=:)))`;
  
@@ -839,7 +839,7 @@ index 349d4d3..ac5ba6c 100644
  function createTextPattern(path: string, forgeReferencePattern?: string): RegExp {
    // Forge references come before paths so `group/project#12` is not read as a path.
    const forgeReference = forgeReferencePattern ? `|${forgeReferencePattern}` : "";
-@@ -214,6 +244,7 @@ export function prepareMarkdownSource(
+@@ -259,6 +289,7 @@ export function prepareMarkdownSource(
      !source.includes("![") &&
      !source.includes("||") &&
      !source.includes("&") &&
@@ -847,50 +847,50 @@ index 349d4d3..ac5ba6c 100644
      // Match content, header, and delimiter lines; quote-only lines count as blank.
      !/^[\t >]*[^\t >\r\n][^\r\n]*(?:\r\n|\r|\n)[^\r\n]+(?:\r\n|\r|\n)(?=[\t >:|-]*\|)[\t >|]*:?-[-\t :|]*$/m.test(
        source,
-@@ -309,7 +340,7 @@ export function prepareMarkdownSource(
-     edits.push({ start, end: labelStart, text: "" });
-     edits.push({ start: labelEnd, end, text: "" });
+@@ -373,9 +404,9 @@ export function prepareMarkdownSource(
+       edits.push({ start: start + match.index + 1, end: start + match.index + 1, text: " " });
+     }
+   }
+-  function adaptTextNode(start: number, end: number) {
++  function adaptTextNode(start: number, end: number, insideLink = false) {
+     const slice = source.slice(start, end);
+-    const text = slice.replace(
++    const text = (insideLink ? slice : autolinkPortUrls(slice)).replace(
+       /(?<!\\)(?:(&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);)|(\|\|))/g,
+       (match, entity: string | undefined, _bars: string | undefined, offset: number) => {
+         if (isOffsetInRanges(start + offset, mathRanges)) return match;
+@@ -385,7 +416,7 @@ export function prepareMarkdownSource(
+     );
+     if (text !== slice) edits.push({ start, end, text });
    }
 -  function visit(node: Nodes, previous?: Nodes) {
 +  function visit(node: Nodes, previous?: Nodes, insideLink = false) {
      const position = node.position;
      if (position?.start.offset !== undefined && position.end.offset !== undefined) {
        const start = position.start.offset;
-@@ -347,18 +378,23 @@ export function prepareMarkdownSource(
-         collectImage(node, start, end);
+@@ -406,10 +437,14 @@ export function prepareMarkdownSource(
+         if (!isOffsetInRanges(start, mathRanges)) collectImage(node, start, end);
          return;
        }
--      if (node.type === "text") {
--        const text = source
--          .slice(start, end)
-+      if (node.type === "text" && !insideLink) {
-+        const original = source.slice(start, end);
-+        const text = autolinkPortUrls(original)
-           .replace(/(?<!\\)&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);/g, (entity) =>
-             decodeString(entity).replace(/[!-/:-@[-`{-~]/g, "\\$&"),
-           )
-           .replace(/(?<!\\)\|\|/g, "\\|\\|");
--        if (text !== source.slice(start, end)) edits.push({ start, end, text });
-+        if (text !== original) edits.push({ start, end, text });
-       }
-     }
--    if ("children" in node)
--      node.children.forEach((child, index) => visit(child, node.children[index - 1]));
+-      if (node.type === "text") adaptTextNode(start, end);
++      if (node.type === "text") adaptTextNode(start, end, insideLink);
++    }
 +    if ("children" in node) {
-+      const childInsideLink =
-+        insideLink || node.type === "link" || node.type === "linkReference";
++      const childInsideLink = insideLink || node.type === "link" || node.type === "linkReference";
 +      node.children.forEach((child, index) =>
 +        visit(child, node.children[index - 1], childInsideLink),
 +      );
-+    }
+     }
+-    if ("children" in node)
+-      node.children.forEach((child, index) => visit(child, node.children[index - 1]));
    }
    visit(getTree());
    return {
 diff --git a/packages/app/src/composer/agent-controls/model-sheet.tsx b/packages/app/src/composer/agent-controls/model-sheet.tsx
-index 9704170..8aa641d 100644
+index d4b57f3..d394c1d 100644
 --- a/packages/app/src/composer/agent-controls/model-sheet.tsx
 +++ b/packages/app/src/composer/agent-controls/model-sheet.tsx
-@@ -635,7 +635,8 @@ const styles = StyleSheet.create((theme) => ({
+@@ -643,7 +643,8 @@ const styles = StyleSheet.create((theme) => ({
      flexShrink: 0,
    },
    triggerThinking: {
@@ -2077,10 +2077,10 @@ index 0000000..213410e
 +  );
 +}
 diff --git a/packages/app/src/composer/index.tsx b/packages/app/src/composer/index.tsx
-index 8f04e57..13cf56e 100644
+index 08a99b3..a7623cb 100644
 --- a/packages/app/src/composer/index.tsx
 +++ b/packages/app/src/composer/index.tsx
-@@ -82,6 +82,8 @@ import {
+@@ -81,6 +81,8 @@ import {
    type DraftAgentControlsProps,
  } from "@/composer/agent-controls";
  import { ContextWindowMeter } from "@/components/context-window-meter";
@@ -2111,7 +2111,7 @@ index 8f04e57..13cf56e 100644
      };
    };
  }
-@@ -1715,10 +1725,10 @@ function ComposerContentImpl({
+@@ -1652,10 +1662,10 @@ function ComposerContentImpl({
          agentIdRef.current,
          text,
          submitAttachments,
@@ -2124,7 +2124,7 @@ index 8f04e57..13cf56e 100644
    );
  
    useEffect(() => {
-@@ -1827,6 +1837,7 @@ function ComposerContentImpl({
+@@ -1764,6 +1774,7 @@ function ComposerContentImpl({
      appSettings.sendBehavior,
      hasPendingPermission,
      supportsQueue,
@@ -2132,7 +2132,7 @@ index 8f04e57..13cf56e 100644
    );
    const hasAgent = agentState.status !== null;
  
-@@ -2305,19 +2316,33 @@ function ComposerContentImpl({
+@@ -2205,20 +2216,36 @@ function ComposerContentImpl({
      ],
    );
  
@@ -2146,10 +2146,13 @@ index 8f04e57..13cf56e 100644
 +  );
 +  // The pill takes the dictation button's slot while tasks run; the mic returns when they finish.
 +  const backgroundTaskVoiceReplacement =
-+    agentState.backgroundTasks && agentState.backgroundTasks.count > 0 ? backgroundTaskPill : null;
++    mode.showVoice && agentState.backgroundTasks && agentState.backgroundTasks.count > 0
++      ? backgroundTaskPill
++      : null;
+   const showsUsage = mode.showUsage;
    const beforeVoiceContent = useMemo(
      () =>
-       hasAgent ? (
+       hasAgent && showsUsage ? (
 -        <View style={styles.contextWindowMeterSlot}>
 -          <ContextWindowMeter
 -            serverId={serverId}
@@ -2176,7 +2179,7 @@ index 8f04e57..13cf56e 100644
          </View>
        ) : null,
      [
-@@ -2329,6 +2354,7 @@ function ComposerContentImpl({
+@@ -2231,6 +2258,7 @@ function ComposerContentImpl({
        agentState.totalCostUsd,
        agentState.sessionMetrics,
        controlSizing,
@@ -2184,7 +2187,7 @@ index 8f04e57..13cf56e 100644
      ],
    );
  
-@@ -2724,6 +2750,7 @@ function ComposerContentImpl({
+@@ -2591,6 +2619,7 @@ function ComposerContentImpl({
          disabled={isSubmitLoading}
          leftContent={leftContent}
          beforeVoiceContent={beforeVoiceContent}
@@ -2192,7 +2195,7 @@ index 8f04e57..13cf56e 100644
          voiceModeContent={voiceModeContent}
          activeActionContent={activeActionContent}
          voiceServerId={serverId}
-@@ -2909,6 +2936,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2770,6 +2799,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
      alignItems: "center",
      gap: TOOLBAR_CONTROL_GAP,
    },
@@ -2206,7 +2209,7 @@ index 8f04e57..13cf56e 100644
      ...toolbarSlot(),
      flexShrink: 0,
 diff --git a/packages/app/src/composer/input/input.tsx b/packages/app/src/composer/input/input.tsx
-index 58defb8..0a6c5bb 100644
+index 9dfd972..fa42b06 100644
 --- a/packages/app/src/composer/input/input.tsx
 +++ b/packages/app/src/composer/input/input.tsx
 @@ -29,7 +29,7 @@ import {
@@ -2218,7 +2221,7 @@ index 58defb8..0a6c5bb 100644
  import {
    controlSizingForLayout,
    TOOLBAR_CONTROL_GAP,
-@@ -68,6 +68,7 @@ import {
+@@ -73,6 +73,7 @@ import {
  import { isRasterImageFile } from "@/attachments/file-types";
  import type { ComposerAttachment } from "@/attachments/types";
  import type { ImageAttachment, MessagePayload, TextReplacement } from "@/composer/types";
@@ -2226,7 +2229,7 @@ index 58defb8..0a6c5bb 100644
  import { focusWithRetries } from "@/utils/web-focus";
  import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
  import { Shortcut } from "@/components/ui/shortcut";
-@@ -188,6 +189,8 @@ export interface MessageInputProps {
+@@ -193,6 +194,8 @@ export interface MessageInputProps {
    leftContent?: React.ReactNode;
    /** Content to render on the right side before the voice button (e.g., context window meter) */
    beforeVoiceContent?: React.ReactNode;
@@ -2235,7 +2238,7 @@ index 58defb8..0a6c5bb 100644
    /** The realtime voice mode button, which takes the trailing disc while there is nothing to send. */
    voiceModeContent?: React.ReactNode;
    /** Primary action to render when the agent is active and the composer has no sendable content. */
-@@ -1223,6 +1226,7 @@ interface ResolvedMessageInputProps {
+@@ -1229,6 +1232,7 @@ interface ResolvedMessageInputProps {
    disabled: boolean;
    leftContent: React.ReactNode;
    beforeVoiceContent: React.ReactNode;
@@ -2243,7 +2246,7 @@ index 58defb8..0a6c5bb 100644
    voiceModeContent: React.ReactNode;
    activeActionContent: React.ReactNode;
    voiceServerId: string | undefined;
-@@ -1272,6 +1276,7 @@ function resolveMessageInputProps(props: MessageInputProps): ResolvedMessageInpu
+@@ -1278,6 +1282,7 @@ function resolveMessageInputProps(props: MessageInputProps): ResolvedMessageInpu
      disabled: props.disabled ?? false,
      leftContent: props.leftContent,
      beforeVoiceContent: props.beforeVoiceContent,
@@ -2251,7 +2254,7 @@ index 58defb8..0a6c5bb 100644
      voiceModeContent: props.voiceModeContent,
      activeActionContent: props.activeActionContent,
      voiceServerId: props.voiceServerId,
-@@ -1355,6 +1360,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -1361,6 +1366,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
        disabled,
        leftContent,
        beforeVoiceContent,
@@ -2259,7 +2262,7 @@ index 58defb8..0a6c5bb 100644
        voiceModeContent,
        activeActionContent,
        voiceServerId,
-@@ -2314,18 +2320,20 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -2332,18 +2338,20 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
              {!isFullscreen && (
                <View style={styles.rightButtonGroup}>
                  {beforeVoiceContent}
@@ -2292,7 +2295,7 @@ index 58defb8..0a6c5bb 100644
                  <View style={styles.trailingDisc}>{sendButton}</View>
                </View>
              )}
-@@ -2344,6 +2352,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -2362,6 +2370,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
          t,
          leftContent,
          beforeVoiceContent,
@@ -2300,7 +2303,7 @@ index 58defb8..0a6c5bb 100644
          mode.showVoice,
          showOverlay,
          dictationStartError,
-@@ -2404,6 +2413,35 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -2422,6 +2431,35 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
          handleRealtimeVoiceStop,
        ],
      );
@@ -2336,7 +2339,7 @@ index 58defb8..0a6c5bb 100644
      return (
        <View
          ref={rootRef}
-@@ -2436,7 +2474,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+@@ -2454,7 +2492,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
            inputWrapperRef={inputWrapperRef}
            inputWrapperStyle={inputWrapperCombinedStyle}
            inputPointerEvents={surfacePresentation.input.pointerEvents}
@@ -2345,7 +2348,7 @@ index 58defb8..0a6c5bb 100644
            showFullscreenButton={shouldShowFullscreenControl(
              isCompact,
              readOnly,
-@@ -2499,6 +2537,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2517,6 +2555,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
    // editor: it focuses, shows the keyboard, and places the caret. Reserved whether
    // or not the glyph shows, so text never reflows when it appears.
    compactTextInput: { paddingRight: 36 },
@@ -2355,7 +2358,7 @@ index 58defb8..0a6c5bb 100644
    fullscreenTextSurface: { flex: 1, minHeight: 0 },
    fullscreenTextInput: { flex: 1, height: "100%", textAlignVertical: "top" },
    lineMeasurement: {
-@@ -2514,6 +2555,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2532,6 +2573,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
    textInputScrollWrapper: {
      flexShrink: 1,
      position: "relative",
@@ -2366,10 +2369,10 @@ index 58defb8..0a6c5bb 100644
    focusHintText: {
      position: "absolute",
 diff --git a/packages/app/src/composer/input/state.test.ts b/packages/app/src/composer/input/state.test.ts
-index 9163963..369ebdb 100644
+index a5f61d9..898cfd2 100644
 --- a/packages/app/src/composer/input/state.test.ts
 +++ b/packages/app/src/composer/input/state.test.ts
-@@ -196,16 +196,23 @@ describe("dictation transcript behavior", () => {
+@@ -197,16 +197,23 @@ describe("dictation transcript behavior", () => {
  
  describe("composer send behavior", () => {
    it("sends immediately when queue mode cannot advance past a permission", () => {
@@ -2401,10 +2404,10 @@ index 9163963..369ebdb 100644
  
    function actions() {
 diff --git a/packages/app/src/composer/input/state.ts b/packages/app/src/composer/input/state.ts
-index 60bf590..5b983c7 100644
+index b6898a8..7705000 100644
 --- a/packages/app/src/composer/input/state.ts
 +++ b/packages/app/src/composer/input/state.ts
-@@ -10,12 +10,17 @@ export function resolveActiveSendBehavior(
+@@ -9,12 +9,17 @@ export function resolveActiveSendBehavior(
    sendBehavior: SendBehavior,
    hasPendingPermission: boolean,
    hostHasMessageQueue: boolean,
@@ -2466,10 +2469,10 @@ index 79b9ada..7094d09 100644
      settings,
      isLoading: isPending,
 diff --git a/packages/app/src/hooks/use-settings/storage.ts b/packages/app/src/hooks/use-settings/storage.ts
-index 4a17790..d455e84 100644
+index 4197ef4..1a83c0e 100644
 --- a/packages/app/src/hooks/use-settings/storage.ts
 +++ b/packages/app/src/hooks/use-settings/storage.ts
-@@ -113,6 +113,8 @@ export interface AppSettings {
+@@ -120,6 +120,8 @@ export interface AppSettings {
    /** How usage reads and which windows the sidebar summary shows. */
    usage: UsagePreferences;
    autoExpandReasoning: boolean;
@@ -2478,7 +2481,7 @@ index 4a17790..d455e84 100644
    chatDisplay: ChatDisplay;
    chatOutlineEnabled: boolean;
    vimKeybindings: boolean;
-@@ -172,6 +174,7 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
+@@ -179,6 +181,7 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
    sidebarFooterItems: [],
    usage: DEFAULT_USAGE_PREFERENCES,
    autoExpandReasoning: false,
@@ -2486,7 +2489,7 @@ index 4a17790..d455e84 100644
    chatDisplay: "collapseTurns",
    chatOutlineEnabled: true,
    vimKeybindings: false,
-@@ -273,6 +276,7 @@ const StoredAppSettingsSchema = z
+@@ -280,6 +283,7 @@ const StoredAppSettingsSchema = z
      sidebarFooterItems: z.array(z.object({ key: z.string(), visible: z.boolean() })).catch([]),
      usage: UsagePreferencesSchema,
      autoExpandReasoning: z.boolean().catch(false),
@@ -2495,10 +2498,10 @@ index 4a17790..d455e84 100644
      // COMPAT(toolCallDetailLevel): replaced by chatDisplay in v0.13, remove after 2027-04-24.
      toolCallDetailLevel: z
 diff --git a/packages/app/src/i18n/resources/ar.ts b/packages/app/src/i18n/resources/ar.ts
-index 52ce158..57002c3 100644
+index 7ab954d..2d462db 100644
 --- a/packages/app/src/i18n/resources/ar.ts
 +++ b/packages/app/src/i18n/resources/ar.ts
-@@ -2813,6 +2813,10 @@ export const ar: TranslationResources = {
+@@ -2938,6 +2938,10 @@ export const ar: TranslationResources = {
      },
      general: {
        title: "عام",
@@ -2510,10 +2513,10 @@ index 52ce158..57002c3 100644
        setup: {
          label: "الإعداد",
 diff --git a/packages/app/src/i18n/resources/en.ts b/packages/app/src/i18n/resources/en.ts
-index 3b9ba5b..b556994 100644
+index a78ab36..5b2301a 100644
 --- a/packages/app/src/i18n/resources/en.ts
 +++ b/packages/app/src/i18n/resources/en.ts
-@@ -2929,6 +2929,10 @@ export const en = {
+@@ -3056,6 +3056,10 @@ export const en = {
      },
      general: {
        title: "General",
@@ -2525,10 +2528,10 @@ index 3b9ba5b..b556994 100644
        setup: {
          label: "Setup",
 diff --git a/packages/app/src/i18n/resources/es.ts b/packages/app/src/i18n/resources/es.ts
-index 3ab451a..95e71d5 100644
+index 631829b..19bdb88 100644
 --- a/packages/app/src/i18n/resources/es.ts
 +++ b/packages/app/src/i18n/resources/es.ts
-@@ -2835,6 +2835,10 @@ export const es: TranslationResources = {
+@@ -2964,6 +2964,10 @@ export const es: TranslationResources = {
      },
      general: {
        title: "General",
@@ -2540,10 +2543,10 @@ index 3ab451a..95e71d5 100644
        setup: {
          label: "Configuración",
 diff --git a/packages/app/src/i18n/resources/fr.ts b/packages/app/src/i18n/resources/fr.ts
-index f7a2453..da583f7 100644
+index 3f78666..cf50ccd 100644
 --- a/packages/app/src/i18n/resources/fr.ts
 +++ b/packages/app/src/i18n/resources/fr.ts
-@@ -2836,6 +2836,10 @@ export const fr: TranslationResources = {
+@@ -2964,6 +2964,10 @@ export const fr: TranslationResources = {
      },
      general: {
        title: "Général",
@@ -2555,10 +2558,10 @@ index f7a2453..da583f7 100644
        setup: {
          label: "Configuration",
 diff --git a/packages/app/src/i18n/resources/ja.ts b/packages/app/src/i18n/resources/ja.ts
-index 1f81ec2..f117338 100644
+index 78a4f09..eb6f292 100644
 --- a/packages/app/src/i18n/resources/ja.ts
 +++ b/packages/app/src/i18n/resources/ja.ts
-@@ -2803,6 +2803,10 @@ export const ja: TranslationResources = {
+@@ -2931,6 +2931,10 @@ export const ja: TranslationResources = {
      },
      general: {
        title: "一般",
@@ -2570,10 +2573,10 @@ index 1f81ec2..f117338 100644
        setup: {
          label: "セットアップ",
 diff --git a/packages/app/src/i18n/resources/ko.ts b/packages/app/src/i18n/resources/ko.ts
-index a28d5db..495fcc3 100644
+index 812cee1..441fddd 100644
 --- a/packages/app/src/i18n/resources/ko.ts
 +++ b/packages/app/src/i18n/resources/ko.ts
-@@ -2789,6 +2789,10 @@ export const ko: TranslationResources = {
+@@ -2919,6 +2919,10 @@ export const ko: TranslationResources = {
      },
      general: {
        title: "일반",
@@ -2585,10 +2588,10 @@ index a28d5db..495fcc3 100644
        setup: {
          label: "설정",
 diff --git a/packages/app/src/i18n/resources/pt-BR.ts b/packages/app/src/i18n/resources/pt-BR.ts
-index 937adde..fb2994a 100644
+index 3999709..2fc4dc4 100644
 --- a/packages/app/src/i18n/resources/pt-BR.ts
 +++ b/packages/app/src/i18n/resources/pt-BR.ts
-@@ -2820,6 +2820,10 @@ export const ptBR: TranslationResources = {
+@@ -2947,6 +2947,10 @@ export const ptBR: TranslationResources = {
      },
      general: {
        title: "Geral",
@@ -2600,10 +2603,10 @@ index 937adde..fb2994a 100644
        setup: {
          label: "Configuração",
 diff --git a/packages/app/src/i18n/resources/ru.ts b/packages/app/src/i18n/resources/ru.ts
-index 7066f7d..dcb29f8 100644
+index 77a2eb3..17d6030 100644
 --- a/packages/app/src/i18n/resources/ru.ts
 +++ b/packages/app/src/i18n/resources/ru.ts
-@@ -2823,6 +2823,10 @@ export const ru: TranslationResources = {
+@@ -2950,6 +2950,10 @@ export const ru: TranslationResources = {
      },
      general: {
        title: "Основные",
@@ -2615,10 +2618,10 @@ index 7066f7d..dcb29f8 100644
        setup: {
          label: "Настройка",
 diff --git a/packages/app/src/i18n/resources/zh-CN.ts b/packages/app/src/i18n/resources/zh-CN.ts
-index da432a2..bb54e15 100644
+index 936b8ed..772dc23 100644
 --- a/packages/app/src/i18n/resources/zh-CN.ts
 +++ b/packages/app/src/i18n/resources/zh-CN.ts
-@@ -2751,6 +2751,10 @@ export const zhCN: TranslationResources = {
+@@ -2873,6 +2873,10 @@ export const zhCN: TranslationResources = {
      },
      general: {
        title: "通用",
@@ -2630,7 +2633,7 @@ index da432a2..bb54e15 100644
        setup: {
          label: "设置",
 diff --git a/packages/app/src/screens/settings-screen.tsx b/packages/app/src/screens/settings-screen.tsx
-index f3be1c9..a53340e 100644
+index 6a2845f..572d128 100644
 --- a/packages/app/src/screens/settings-screen.tsx
 +++ b/packages/app/src/screens/settings-screen.tsx
 @@ -5,7 +5,7 @@ import { useHardwareKeyboardPresent } from "@/keyboard";
@@ -2642,10 +2645,10 @@ index f3be1c9..a53340e 100644
  import { useNavigation, useRouter } from "expo-router";
  import { useFocusEffect, usePreventRemove } from "expo-router/react-navigation";
  import { useSafeAreaInsets } from "react-native-safe-area-context";
-@@ -37,6 +37,7 @@ import {
-   Layers,
-   Laptop,
- } from "lucide-react-native";
+@@ -34,6 +34,7 @@ import MessageSquare from "lucide-react-native/icons/message-square";
+ import ChevronRight from "lucide-react-native/icons/chevron-right";
+ import Layers from "lucide-react-native/icons/layers";
+ import Laptop from "lucide-react-native/icons/laptop";
 +import { syncRotationDelay } from "@/android/rotation-delay";
  import { DropdownTrigger } from "@/components/ui/dropdown-trigger";
  import { ComboboxTrigger, type ComboboxTriggerState } from "@/components/ui/combobox-trigger";
@@ -2657,8 +2660,8 @@ index f3be1c9..a53340e 100644
 +        {Platform.OS === "android" ? <AutoRotateRow /> : null}
          {isNative ? null : <ShowSetupAgainRow />}
          <PluginExecutionBypassRow />
-       </SettingsCard>
-@@ -364,6 +366,32 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
+         {getExternalProtocolApprovalsHandle() ? <ExternalAppLinksRow /> : null}
+@@ -365,6 +367,32 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
    );
  }
  
@@ -2692,7 +2695,7 @@ index f3be1c9..a53340e 100644
    const { t } = useTranslation();
    const openOnboarding = useOpenOnboarding();
 diff --git a/packages/app/src/stores/session-store.ts b/packages/app/src/stores/session-store.ts
-index c4c5eed..5deb59f 100644
+index 460bd02..10eb79e 100644
 --- a/packages/app/src/stores/session-store.ts
 +++ b/packages/app/src/stores/session-store.ts
 @@ -39,6 +39,8 @@ import type {
@@ -2772,10 +2775,10 @@ index 05e3c9a..b74afc2 100644
      title: snapshot.title ?? null,
      cwd: snapshot.cwd,
 diff --git a/packages/protocol/src/messages.ts b/packages/protocol/src/messages.ts
-index 9821e80..74800d9 100644
+index b7d3e1e..3633336 100644
 --- a/packages/protocol/src/messages.ts
 +++ b/packages/protocol/src/messages.ts
-@@ -560,6 +560,8 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
+@@ -561,6 +561,8 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
      supportsRewindFiles: z.boolean().optional().default(false),
      // COMPAT(rewind): added in v0.1.X, drop when floor >= v0.1.X.
      supportsRewindBoth: z.boolean().optional().default(false),
@@ -2784,7 +2787,7 @@ index 9821e80..74800d9 100644
    })
    .catchall(z.boolean());
  
-@@ -1030,6 +1032,43 @@ export const AgentBackgroundWorkSummarySchema = z.object({
+@@ -1031,6 +1033,43 @@ export const AgentBackgroundWorkSummarySchema = z.object({
  
  export type AgentBackgroundWorkSummary = z.infer<typeof AgentBackgroundWorkSummarySchema>;
  
@@ -2828,7 +2831,7 @@ index 9821e80..74800d9 100644
  export const AgentSnapshotPayloadSchema = z.object({
    id: z.string(),
    provider: AgentProviderSchema,
-@@ -1059,6 +1098,8 @@ export const AgentSnapshotPayloadSchema = z.object({
+@@ -1060,6 +1099,8 @@ export const AgentSnapshotPayloadSchema = z.object({
    usageScopeKey: z.string().optional(),
    lastUsage: AgentUsageSchema.optional(),
    sessionMetrics: z.array(AgentMetricSchema).optional(),
