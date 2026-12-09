@@ -63,6 +63,8 @@ jobs:
     needs: resolve
     runs-on: macos-15
     timeout-minutes: 60
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - name: Checkout build repo (patch scripts live here)
         uses: actions/checkout@v4
