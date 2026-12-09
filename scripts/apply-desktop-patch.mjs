@@ -684,7 +684,7 @@ const MARKERS = [
   {
     label: "A force-canceled turn is reaped instead of wedging the agent",
     path: "packages/server/src/server/agent/agent-manager.ts",
-    needle: "this.runs.clearAgentRun(agentId);",
+    needles: ["this.runs.clearAgentRun(agent.id);", "this.runs.clearAgentRun(agentId);"],
   },
   {
     label: "A newer MCP client is not locked out by the protocol header check",
