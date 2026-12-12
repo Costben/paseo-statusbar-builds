@@ -742,19 +742,18 @@ index 000000000..ed1765b7c
 +  }
 +}
 diff --git a/packages/app/src/app/_layout.tsx b/packages/app/src/app/_layout.tsx
-index be692be3c..cee2926b3 100644
+index be692be3c..5eb9288d2 100644
 --- a/packages/app/src/app/_layout.tsx
 +++ b/packages/app/src/app/_layout.tsx
-@@ -39,6 +39,8 @@ import {
+@@ -39,6 +39,7 @@ import {
    useSyncExternalStore,
  } from "react";
  import { AppState, View } from "react-native";
-+import { AppState, View } from "react-native";
 +import { SystemBars } from "react-native-edge-to-edge";
  import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
  import { KeyboardProvider } from "react-native-keyboard-controller";
  import { StyleSheet, useUnistyles } from "react-native-unistyles";
-@@ -967,6 +969,7 @@ function RootAppTree() {
+@@ -967,6 +968,7 @@ function RootAppTree() {
        onTouchStart={reportNativeUserActivity}
        onTouchEnd={reportNativeUserActivity}
      >
@@ -4008,7 +4007,7 @@ index a091792c2..f766935c4 100644
        {parentAgentId ? <ParentAgentPill serverId={serverId} parentAgentId={parentAgentId} /> : null}
        <AgentTaskList tasks={tasks} />
 diff --git a/packages/app/src/screens/settings-screen.tsx b/packages/app/src/screens/settings-screen.tsx
-index ee372f280..defffd2c8 100644
+index ee372f280..a80ccc591 100644
 --- a/packages/app/src/screens/settings-screen.tsx
 +++ b/packages/app/src/screens/settings-screen.tsx
 @@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -4035,7 +4034,7 @@ index ee372f280..defffd2c8 100644
          {isNative ? null : <ShowSetupAgainRow />}
          <PluginExecutionBypassRow />
          {getExternalProtocolApprovalsHandle() ? <ExternalAppLinksRow /> : null}
-@@ -374,6 +377,32 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
+@@ -374,6 +377,27 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
    );
  }
  
@@ -4050,18 +4049,13 @@ index ee372f280..defffd2c8 100644
 +    [updateSettings],
 +  );
 +  return (
-+    <View style={[settingsStyles.row, settingsStyles.rowBorder]}>
-+      <View style={settingsStyles.rowContent}>
-+        <Text style={settingsStyles.rowTitle}>{t("settings.general.autoRotate.label")}</Text>
-+        <Text style={settingsStyles.rowHint}>{t("settings.general.autoRotate.description")}</Text>
-+      </View>
-+      <Switch
-+        value={settings.autoRotate}
-+        onValueChange={handleValueChange}
-+        accessibilityLabel={t("settings.general.autoRotate.label")}
-+        testID="settings-auto-rotate"
-+      />
-+    </View>
++    <SettingsSwitch
++      label={t("settings.general.autoRotate.label")}
++      hint={t("settings.general.autoRotate.description")}
++      value={settings.autoRotate}
++      onValueChange={handleValueChange}
++      testID="settings-auto-rotate"
++    />
 +  );
 +}
 +
