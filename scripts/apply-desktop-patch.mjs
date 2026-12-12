@@ -88,13 +88,15 @@
 //                           silently dropping session/staged events, and flag
 //                           Kimi turns that complete with no assistant output.
 //   composer badges         strip redundant "Thinking " prefixes from thinking
-//                           option badges and make composer pills shrinkable
-//                           so long labels do not evict adjacent controls.
-//   windows-hidden-console  routes the daemon's four fork() call sites through
-//                           forkProcess() and sets windowsHide, so a forked
-//                           worker cannot allocate a visible console window that
-//                           takes the whole daemon down when closed. Inert on
-//                           macOS, so both platforms apply the same file.
+//                           option badges. Shrinking composer pills so long
+//                           labels do not evict adjacent controls landed
+//                           upstream in v0.21.1 as the shared <Pill>; the check
+//                           below points at it so a build cannot lose it.
+//   windows-hidden-console  upstream v0.21.1 already sets windowsHide at the
+//                           daemon's fork/spawn call sites, so a forked worker
+//                           cannot allocate a visible console window that takes
+//                           the whole daemon down when closed. The checks below
+//                           guard those sites; the series no longer patches them.
 //   claude window           a Claude model the manifest does not know gets its
 //                           context window resolved the way Claude Code does,
 //                           so a fresh session's composer meter is not empty for
@@ -133,8 +135,8 @@ if (platform !== "mac" && platform !== "win") {
 // below is the single description of what a build is supposed to contain.
 const PATCHES = [
   {
-    name: "v0.17.3-desktop-series",
-    file: "paseo-v0173-desktop-series.patch",
+    name: "v0.21.1-desktop-series",
+    file: "paseo-v0211-desktop-series.patch",
     platforms: ["mac", "win"],
     marker: {
       path: "packages/server/src/server/agent/providers/antigravity/native-bridge.ts",
@@ -175,8 +177,10 @@ const MARKERS = [
     needle: "function stripThinkingPrefix(",
   },
   {
-    label: "Composer pill shrinkable",
-    path: "packages/app/src/composer/pill-styles.ts",
+    // Upstream moved the composer pill styles into the shared <Pill> in v0.21.1;
+    // the shrink that keeps a long label from evicting its neighbours lives there.
+    label: "Composer pill shrinkable (upstream)",
+    path: "packages/app/src/components/ui/pill.tsx",
     needle: "minWidth: 0,",
   },
   {
@@ -441,9 +445,15 @@ const MARKERS = [
     needle: "merged = { ...merged, backgroundTasks: incoming.backgroundTasks };",
   },
   {
-    label: "forkProcess helper",
-    path: "packages/server/src/utils/spawn.ts",
-    needle: "export function forkProcess(",
+    // Upstream sets windowsHide at the fork site itself since v0.21.1.
+    label: "plugin worker fork hides its console (upstream)",
+    path: "packages/server/src/server/plugins/runtime.ts",
+    needle: "windowsHide: true",
+  },
+  {
+    label: "local speech worker fork hides its console (upstream)",
+    path: "packages/server/src/server/speech/providers/local/worker-client.ts",
+    needle: "windowsHide: true",
   },
   {
     label: "supervisor worker spawn hides its console",
