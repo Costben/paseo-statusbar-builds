@@ -1581,7 +1581,7 @@ index 78fe974bf..9e3c39dc6 100644
    visit(getTree());
    return {
 diff --git a/packages/app/src/components/question-form-card-core.test.ts b/packages/app/src/components/question-form-card-core.test.ts
-index f7a517163..d6aa3fb29 100644
+index f7a517163..96e8539b8 100644
 --- a/packages/app/src/components/question-form-card-core.test.ts
 +++ b/packages/app/src/components/question-form-card-core.test.ts
 @@ -34,7 +34,7 @@ describe("question form card core", () => {
@@ -1593,7 +1593,7 @@ index f7a517163..d6aa3fb29 100644
      const questions = parseQuestionFormQuestions({
        questions: [
          {
-@@ -49,13 +49,39 @@ describe("question form card core", () => {
+@@ -49,13 +49,44 @@ describe("question form card core", () => {
      if (!questions) throw new Error("questions did not parse");
      const [question] = questions;
      if (!question) throw new Error("question missing");
@@ -1609,6 +1609,7 @@ index f7a517163..d6aa3fb29 100644
      });
 +    expect(buildQuestionFormAnswers(questions, {}, { 0: "freeform" })).toEqual({
 +      Response: "freeform",
++      "Pick one": "freeform",
 +    });
 +  });
 +
@@ -1628,10 +1629,14 @@ index f7a517163..d6aa3fb29 100644
 +    expect(areQuestionsAnswered(questions, {}, { 0: "everything but OpenCode" })).toBe(true);
 +    expect(buildQuestionFormAnswers(questions, {}, { 0: "everything but OpenCode" })).toEqual({
 +      Scope: "everything but OpenCode",
++      "Which agents?": "everything but OpenCode",
 +    });
 +    expect(
 +      buildQuestionFormAnswers(questions, { 0: new Set([0]) }, { 0: "everything but OpenCode" }),
-+    ).toEqual({ Scope: "Kimi Code, everything but OpenCode" });
++    ).toEqual({
++      Scope: "Kimi Code, everything but OpenCode",
++      "Which agents?": "Kimi Code, everything but OpenCode",
++    });
    });
  
    test("keeps checked options and appends the other answer for multi-select", () => {
