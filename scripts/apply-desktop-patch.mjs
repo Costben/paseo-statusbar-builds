@@ -135,8 +135,8 @@ if (platform !== "mac" && platform !== "win") {
 // below is the single description of what a build is supposed to contain.
 const PATCHES = [
   {
-    name: "v0.21.1-desktop-series",
-    file: "paseo-v0211-desktop-series.patch",
+    name: "v0.21.2-desktop-series",
+    file: "paseo-v0212-desktop-series.patch",
     platforms: ["mac", "win"],
     marker: {
       path: "packages/server/src/server/agent/providers/antigravity/native-bridge.ts",
@@ -847,12 +847,27 @@ const MARKERS = [
   {
     label: "Background work rendered in bottom-right voice slot pill",
     path: "packages/app/src/composer/index.tsx",
-    needle: "<BackgroundWorkVoicePill model={backgroundWorkModel} count={backgroundWorkCount} />",
+    needle: "<BackgroundWorkVoicePill",
   },
   {
     label: "Background work helper exported from presentation module",
     path: "packages/app/src/background-work/presentation.ts",
     needle: "export function resolveBackgroundWorkDisplay(",
+  },
+  {
+    label: "Quiet daemon items excluded from runningCount",
+    path: "packages/server/src/server/agent/background-work/index.ts",
+    needle: "if (item.countsAsRunning !== false) runningCount++;",
+  },
+  {
+    label: "Kimi background tasks classify daemons as quiet monitors",
+    path: "packages/server/src/server/agent/providers/kimi/session-log.ts",
+    needle: "export function isKimiDaemonTaskRecord(",
+  },
+  {
+    label: "Sidebar renders muted badge for quiet workspace monitors",
+    path: "packages/app/src/components/sidebar/sidebar-workspace-row-content.tsx",
+    needle: "<WorkspaceQuietMonitorCount",
   },
 ];
 
