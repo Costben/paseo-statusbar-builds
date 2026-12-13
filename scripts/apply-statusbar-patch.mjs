@@ -22,7 +22,7 @@ const autoRotatePatch = join(patchDir, "paseo-app-auto-rotate.patch");
 const processGuardSrc = join(here, "android-process-guard");
 const displayMetricsSrc = join(here, "android-display-metrics");
 const rotationDelaySrc = join(here, "android-rotation-delay");
-const combinedPatch = join(patchDir, "paseo-v0173-statusbar-series.patch");
+const combinedPatch = join(patchDir, "paseo-v0212-statusbar-series.patch");
 
 const sourceDir = process.argv[2] ?? ".";
 
@@ -419,22 +419,70 @@ assertDependency(sourceDir);
 if (!existsSync(combinedPatch)) fail(`missing combined patch: ${combinedPatch}`);
 try {
   execFileSync("git", ["apply", "--check", "--reverse", combinedPatch], { cwd: sourceDir, stdio: "ignore" });
-  console.log("[statusbar-patch] combined v0.17.3 series already applied");
+  console.log("[statusbar-patch] combined v0.21.2 series already applied");
 } catch {
   try {
     execFileSync("git", ["apply", combinedPatch], { cwd: sourceDir, stdio: ["ignore", "pipe", "pipe"] });
-    console.log("[statusbar-patch] applied combined v0.17.3 series");
+    console.log("[statusbar-patch] applied combined v0.21.2 series");
   } catch (error) {
     const stderr = error.stderr?.toString?.() ?? String(error);
     fail(`failed to apply ${combinedPatch}:\n${stderr.trim()}`);
   }
 }
 assertContains(
+  join(sourceDir, "packages", "app", "app.config.js"),
+  "edgeToEdge({",
+  "packages/app/app.config.js",
+);
+assertContains(
+  join(sourceDir, "packages", "app", "app.config.js"),
+  "withAndroidProcessGuard,",
+  "packages/app/app.config.js",
+);
+assertContains(
+  join(sourceDir, "packages", "app", "app.config.js"),
+  "withAndroidRotationDelay,",
+  "packages/app/app.config.js",
+);
+assertContains(
+  join(sourceDir, "packages", "app", "src", "app", "_layout.tsx"),
+  "<SystemBars ",
+  "packages/app/src/app/_layout.tsx",
+);
+assertContains(
   join(sourceDir, "packages", "protocol", "src", "tool-call-display.ts"),
   "if (/[A-Z]/.test(trimmed.slice(1))) {",
   "packages/protocol/src/tool-call-display.ts",
 );
+assertContains(
+  join(sourceDir, "packages", "protocol", "src", "messages.ts"),
+  "countsAsRunning: z.boolean().optional(),",
+  "packages/protocol/src/messages.ts",
+);
 const goalPillPath = join(sourceDir, "packages", "app", "src", "composer", "goal-pill.tsx");
 if (!existsSync(goalPillPath)) fail(`post-check failed: missing ${goalPillPath}`);
 assertContains(goalPillPath, "export function GoalPill(", "packages/app/src/composer/goal-pill.tsx");
+const bgPillPath = join(sourceDir, "packages", "app", "src", "composer", "background-task-pill.tsx");
+if (!existsSync(bgPillPath)) fail(`post-check failed: missing ${bgPillPath}`);
+assertContains(bgPillPath, "export function BackgroundTaskPill(", "packages/app/src/composer/background-task-pill.tsx");
+const quietCountPath = join(
+  sourceDir,
+  "packages",
+  "app",
+  "src",
+  "components",
+  "sidebar",
+  "workspace-quiet-monitor-count.tsx",
+);
+if (!existsSync(quietCountPath)) fail(`post-check failed: missing ${quietCountPath}`);
+assertContains(
+  quietCountPath,
+  "export const WorkspaceQuietMonitorCount = memo(",
+  "packages/app/src/components/sidebar/workspace-quiet-monitor-count.tsx",
+);
+assertContains(
+  join(sourceDir, "packages", "app", "src", "components", "sidebar", "sidebar-workspace-row-content.tsx"),
+  "<WorkspaceQuietMonitorCount",
+  "packages/app/src/components/sidebar/sidebar-workspace-row-content.tsx",
+);
 console.log("[statusbar-patch] done");

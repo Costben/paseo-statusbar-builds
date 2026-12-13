@@ -1,0 +1,4730 @@
+diff --git a/packages/app/.gitignore b/packages/app/.gitignore
+index 4bc21fd..da4038a 100644
+--- a/packages/app/.gitignore
++++ b/packages/app/.gitignore
+@@ -39,6 +39,7 @@ yarn-error.*
+ 
+ # vitest browser failure screenshots
+ .vitest-screenshots/
++.vitest-attachments/
+ 
+ app-example
+ 
+diff --git a/packages/app/app.config.js b/packages/app/app.config.js
+index 30f97aa..02e010f 100644
+--- a/packages/app/app.config.js
++++ b/packages/app/app.config.js
+@@ -1,6 +1,7 @@
+ const fs = require("node:fs");
+ const path = require("node:path");
+ const pkg = require("./package.json");
++const edgeToEdge = require("react-native-edge-to-edge/expo").default;
+ const withAndroidAsyncStorageSize = require("./plugins/with-android-async-storage-size");
+ const withAndroidDisableViewPreallocation = require("./plugins/with-android-disable-view-preallocation");
+ const withAndroidIgnoreBoldText = require("./plugins/with-android-ignore-bold-text");
+@@ -10,6 +11,9 @@ const withAndroidSplashWindowBackground = require("./plugins/with-android-splash
+ const withAndroidTransparentNavigationBar = require("./plugins/with-android-transparent-navigation-bar");
+ const withFdroidAutolinking = require("./plugins/with-fdroid-autolinking");
+ const withPasteInput = require("./plugins/with-paste-input");
++const withAndroidRotationDelay = require("./plugins/with-android-rotation-delay");
++const withAndroidMultidisplayManifest = require("./plugins/with-android-multidisplay-manifest");
++const withAndroidProcessGuard = require("./plugins/with-android-process-guard");
+ const withAndroidScroll = require("./modules/paseo-scroll/app.plugin");
+ const withAndroidDisplayMetrics = require("./modules/paseo-display-metrics/app.plugin");
+ const withAndroidSavedState = require("./modules/paseo-saved-state/app.plugin");
+@@ -150,14 +154,23 @@ export default {
+       searchPaths: ["../../node_modules", "./node_modules"],
+     },
+     plugins: [
++      edgeToEdge({
++        android: {
++          parentTheme: "Default",
++          enforceNavigationBarContrast: true,
++        },
++      }),
+       "./modules/paseo-hardware-keyboard/app.plugin",
+       "expo-router",
+       withPasteInput,
++      withAndroidProcessGuard,
+       withAndroidScroll,
+       withAndroidDisplayMetrics,
+       withAndroidSavedState,
+       withAndroidDisableViewPreallocation,
+       withAndroidIgnoreBoldText,
++      withAndroidRotationDelay,
++      withAndroidMultidisplayManifest,
+       [withAndroidAsyncStorageSize, 64],
+       ...buildProfile.cameraPlugins,
+       withAndroidOptionalCamera,
+diff --git a/packages/app/plugins/android-process-guard/ProcessGuard.kt b/packages/app/plugins/android-process-guard/ProcessGuard.kt
+new file mode 100644
+index 0000000..8ff2fad
+--- /dev/null
++++ b/packages/app/plugins/android-process-guard/ProcessGuard.kt
+@@ -0,0 +1,194 @@
++package sh.paseo.processguard
++
++import android.app.Activity
++import android.app.Application
++import android.content.Context
++import android.os.Bundle
++import android.os.Process
++import android.os.SystemClock
++import android.util.Log
++import java.io.File
++
++/**
++ * Keeps exactly one `sh.paseo` main process alive.
++ *
++ * Upstream Paseo (Expo / React Native) leaks its own main process: every
++ * session rebuild or reconnect forks a fresh instance and the previous one is
++ * never reaped. The strays drop out of ActivityManager's ProcessRecord list, so
++ * force-stop, "clear all" in recents and the low-memory killer all walk past
++ * them. Measured on a OnePlus 15 (2026-10-24): 19 live instances, 2.0 GB RSS +
++ * 7.7 GB swap, >25 h accumulated CPU. That exhausted the 12 GB swap, pinned
++ * kswapd0 / erm_reclaimd, and thermally clamped the prime cores from 3.5 GHz to
++ * 1.78 GHz — the phone ran hot and stuttered all day.
++ *
++ * Two mechanisms, both inside the app's own uid, no root:
++ *
++ *  1. On startup the new instance reads the token directory and SIGKILLs every
++ *     other live instance recorded there.
++ *  2. A watchdog repeats that sweep every 90 s. If a newer instance exists and
++ *     this one is neither in the foreground nor freshly started, it retires
++ *     itself.
++ *
++ * Liveness is decided from `/proc/<pid>/stat`: the start time (field 22) must
++ * match the value recorded in the token, which also rules out PID reuse. If the
++ * read fails the token is treated as dead — the guard degrades to "do nothing"
++ * rather than killing the wrong process.
++ */
++internal object ProcessGuard {
++    private const val TAG = "PaseoProcessGuard"
++    private const val TOKEN_SUFFIX = ".tok"
++    private const val DIR_NAME = "process-guard"
++
++    private const val BOOT_DELAY_MS = 15_000L
++    private const val SWEEP_INTERVAL_MS = 90_000L
++
++    /** A process younger than this is never retired by the watchdog. */
++    private const val MIN_AGE_MS = 5 * 60_000L
++
++    @Volatile
++    private var installed = false
++
++    /** Number of started (visible) activities; anything > 0 means foreground. */
++    @Volatile
++    private var foregroundDepth = 0
++
++    private var guardDir: File? = null
++    private var myElapsedAtInstall = 0L
++
++    fun install(context: Context) {
++        if (installed) return
++        installed = true
++
++        // Only the default process participates. Any `sh.paseo:xxx` helper
++        // process returns here and is left alone.
++        val processName = Application.getProcessName()
++        if (processName != null && processName != context.packageName) return
++
++        val dir = File(context.filesDir, DIR_NAME)
++        if (!dir.exists() && !dir.mkdirs()) {
++            Log.w(TAG, "cannot create $dir, guard disabled")
++            return
++        }
++        guardDir = dir
++        myElapsedAtInstall = SystemClock.elapsedRealtime()
++
++        (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(
++            object : Application.ActivityLifecycleCallbacks {
++                override fun onActivityStarted(activity: Activity) {
++                    foregroundDepth++
++                }
++
++                override fun onActivityStopped(activity: Activity) {
++                    if (foregroundDepth > 0) foregroundDepth--
++                }
++
++                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
++                override fun onActivityResumed(activity: Activity) = Unit
++                override fun onActivityPaused(activity: Activity) = Unit
++                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
++                override fun onActivityDestroyed(activity: Activity) = Unit
++            },
++        )
++
++        Thread({ loop() }, "paseo-process-guard").apply {
++            isDaemon = true
++            start()
++        }
++    }
++
++    private fun loop() {
++        sleepQuietly(BOOT_DELAY_MS)
++        while (true) {
++            try {
++                sweep()
++            } catch (t: Throwable) {
++                Log.w(TAG, "sweep failed", t)
++            }
++            sleepQuietly(SWEEP_INTERVAL_MS)
++        }
++    }
++
++    private fun sweep() {
++        val dir = guardDir ?: return
++        val myPid = Process.myPid()
++        val myStart = startTimeOf(myPid) ?: return
++
++        val live = ArrayList<LongArray>() // [pid, starttime]
++        dir.listFiles()?.forEach { file ->
++            if (!file.name.endsWith(TOKEN_SUFFIX)) return@forEach
++            val pid = file.name.removeSuffix(TOKEN_SUFFIX).toIntOrNull() ?: return@forEach
++            val start = startTimeOf(pid)
++            if (start == null) {
++                file.delete()
++                return@forEach
++            }
++            val recorded = file.readTextOrNull()?.trim()?.toLongOrNull()
++            if (recorded != null && recorded != start) {
++                // PID was recycled by an unrelated process; the token is stale.
++                file.delete()
++                return@forEach
++            }
++            live.add(longArrayOf(pid.toLong(), start))
++        }
++
++        val selfToken = File(dir, "$myPid$TOKEN_SUFFIX")
++        if (live.none { it[0] == myPid.toLong() }) {
++            selfToken.writeTextQuietly(myStart.toString())
++            live.add(longArrayOf(myPid.toLong(), myStart))
++        }
++
++        if (live.size <= 1) return
++
++        val newest = live.maxByOrNull { it[1] } ?: return
++        val newestPid = newest[0].toInt()
++
++        if (newestPid == myPid) {
++            for (entry in live) {
++                val pid = entry[0].toInt()
++                if (pid == myPid) continue
++                Log.w(TAG, "reclaiming leaked instance pid=$pid")
++                runCatching { Process.killProcess(pid) }
++                File(dir, "$pid$TOKEN_SUFFIX").delete()
++            }
++            return
++        }
++
++        if (foregroundDepth > 0) return
++        if (SystemClock.elapsedRealtime() - myElapsedAtInstall < MIN_AGE_MS) return
++
++        Log.w(TAG, "retiring self pid=$myPid, newer instance pid=$newestPid")
++        selfToken.delete()
++        Process.killProcess(myPid)
++    }
++
++    /** Field 22 of `/proc/<pid>/stat`; `null` when the process is gone or unreadable. */
++    private fun startTimeOf(pid: Int): Long? = try {
++        val stat = File("/proc/$pid/stat").readText()
++        val tail = stat.substring(stat.lastIndexOf(')') + 2)
++        tail.split(' ').getOrNull(19)?.toLongOrNull()
++    } catch (t: Throwable) {
++        null
++    }
++
++    private fun File.readTextOrNull(): String? = try {
++        readText()
++    } catch (t: Throwable) {
++        null
++    }
++
++    private fun File.writeTextQuietly(value: String) {
++        try {
++            writeText(value)
++        } catch (t: Throwable) {
++            Log.w(TAG, "cannot write token $this", t)
++        }
++    }
++
++    private fun sleepQuietly(millis: Long) {
++        try {
++            Thread.sleep(millis)
++        } catch (ignored: InterruptedException) {
++            // Daemon thread: nothing to unwind, just keep the loop quiet.
++        }
++    }
++}
+diff --git a/packages/app/plugins/android-process-guard/ProcessGuardProvider.kt b/packages/app/plugins/android-process-guard/ProcessGuardProvider.kt
+new file mode 100644
+index 0000000..35d742b
+--- /dev/null
++++ b/packages/app/plugins/android-process-guard/ProcessGuardProvider.kt
+@@ -0,0 +1,41 @@
++package sh.paseo.processguard
++
++import android.content.ContentProvider
++import android.content.ContentValues
++import android.database.Cursor
++import android.net.Uri
++
++/**
++ * Zero-UI entry point for [ProcessGuard].
++ *
++ * A ContentProvider is created by the framework before `Application.onCreate`,
++ * so the sweep starts as early as possible and does not depend on any upstream
++ * application class keeping an `onCreate` anchor we can hook into.
++ */
++class ProcessGuardProvider : ContentProvider() {
++    override fun onCreate(): Boolean {
++        context?.let { ProcessGuard.install(it) }
++        return true
++    }
++
++    override fun query(
++        uri: Uri,
++        projection: Array<out String>?,
++        selection: String?,
++        selectionArgs: Array<out String>?,
++        sortOrder: String?,
++    ): Cursor? = null
++
++    override fun getType(uri: Uri): String? = null
++
++    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
++
++    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
++
++    override fun update(
++        uri: Uri,
++        values: ContentValues?,
++        selection: String?,
++        selectionArgs: Array<out String>?,
++    ): Int = 0
++}
+diff --git a/packages/app/plugins/with-android-multidisplay-manifest.js b/packages/app/plugins/with-android-multidisplay-manifest.js
+new file mode 100644
+index 0000000..bcb0943
+--- /dev/null
++++ b/packages/app/plugins/with-android-multidisplay-manifest.js
+@@ -0,0 +1,24 @@
++// Declares `blindcast.rn.multidisplay=true` in AndroidManifest.xml when upstream
++// already provides `modules/paseo-display-metrics`, so BlindCast skips its
++// legacy React Native 30fps/density fallback.
++
++const { withAndroidManifest } = require("expo/config-plugins");
++
++function withAndroidMultidisplayManifest(config) {
++  return withAndroidManifest(config, (modConfig) => {
++    const application = modConfig.modResults.manifest.application?.[0];
++    if (!application) {
++      throw new Error("[multidisplay-manifest] AndroidManifest has no <application> element");
++    }
++    application["meta-data"] = application["meta-data"] ?? [];
++    const name = "blindcast.rn.multidisplay";
++    if (!application["meta-data"].some((entry) => entry.$?.["android:name"] === name)) {
++      application["meta-data"].push({
++        $: { "android:name": name, "android:value": "true" },
++      });
++    }
++    return modConfig;
++  });
++}
++
++module.exports = withAndroidMultidisplayManifest;
+diff --git a/packages/app/plugins/with-android-process-guard.js b/packages/app/plugins/with-android-process-guard.js
+new file mode 100644
+index 0000000..b55b4a7
+--- /dev/null
++++ b/packages/app/plugins/with-android-process-guard.js
+@@ -0,0 +1,68 @@
++// Installs the Paseo process-lifecycle guard into the generated Android project.
++//
++// Expo prebuild does not keep `android/` in the repository, so the guard ships as
++// two Kotlin sources copied into the module plus a ContentProvider registered in
++// the manifest. See scripts/android-process-guard/ProcessGuard.kt for why this
++// exists.
++
++const { withAndroidManifest, withDangerousMod } = require("expo/config-plugins");
++const fs = require("node:fs");
++const path = require("node:path");
++
++const PACKAGE_PATH = ["sh", "paseo", "processguard"];
++const PROVIDER_CLASS = "sh.paseo.processguard.ProcessGuardProvider";
++const AUTHORITY_SUFFIX = ".processguard";
++const SOURCE_DIR = path.resolve(__dirname, "android-process-guard");
++
++function withAndroidProcessGuard(config) {
++  config = withDangerousMod(config, [
++    "android",
++    async (modConfig) => {
++      const projectRoot = modConfig.modRequest.platformProjectRoot;
++      const targetDir = path.join(projectRoot, "app", "src", "main", "java", ...PACKAGE_PATH);
++      fs.mkdirSync(targetDir, { recursive: true });
++
++      for (const name of ["ProcessGuard.kt", "ProcessGuardProvider.kt"]) {
++        const source = path.join(SOURCE_DIR, name);
++        if (!fs.existsSync(source)) {
++          throw new Error(`[process-guard] missing template: ${source}`);
++        }
++        fs.copyFileSync(source, path.join(targetDir, name));
++      }
++
++      console.log(`[process-guard] installed sources into ${targetDir}`);
++      return modConfig;
++    },
++  ]);
++
++  config = withAndroidManifest(config, (modConfig) => {
++    const application = modConfig.modResults.manifest.application?.[0];
++    if (!application) {
++      throw new Error("[process-guard] AndroidManifest has no <application> element");
++    }
++
++    application.provider = application.provider ?? [];
++    const alreadyThere = application.provider.some(
++      (entry) => entry.$?.["android:name"] === PROVIDER_CLASS,
++    );
++
++    if (!alreadyThere) {
++      application.provider.push({
++        $: {
++          "android:name": PROVIDER_CLASS,
++          "android:authorities": `\${applicationId}${AUTHORITY_SUFFIX}`,
++          "android:exported": "false",
++          // Larger initOrder wins, so the guard starts before the RN runtime.
++          "android:initOrder": "1000",
++        },
++      });
++      console.log("[process-guard] registered ProcessGuardProvider");
++    }
++
++    return modConfig;
++  });
++
++  return config;
++}
++
++module.exports = withAndroidProcessGuard;
+diff --git a/packages/app/plugins/with-android-rotation-delay.js b/packages/app/plugins/with-android-rotation-delay.js
+new file mode 100644
+index 0000000..b86ccbc
+--- /dev/null
++++ b/packages/app/plugins/with-android-rotation-delay.js
+@@ -0,0 +1,242 @@
++// Holds the app's orientation until the device has been tilted into the new
++// orientation for a moment, so a brief tilt does not flip the screen.
++//
++// Only native code can hold an orientation: once the activity is free to follow
++// the sensor, the window turns the instant the device moves. So the controller
++// locks the activity to the orientation it started in and applies a change only
++// after `ROTATION_DELAY_MS` of sustained tilt. Turning the switch off stops
++// applying changes, which leaves the activity frozen on the axis it is on.
++//
++// The on/off switch lives in the app's General settings. It reaches this code
++// through `filesDir/paseo-rotation.json`, written by
++// `packages/app/src/android/rotation-delay.ts`. A React module would need a
++// package registration in MainApplication; this is one boolean that changes when
++// the user flips a switch, so a file read on each orientation event is enough.
++
++const { withMainActivity } = require("expo/config-plugins");
++
++const MARKER = "PaseoRotationDelay";
++const HOLD_MS = 500;
++
++const HELPER = `
++  // ${MARKER}: keep the current orientation until the device has held the new
++  // one for a moment. Reads its switch from filesDir/paseo-rotation.json.
++  private val rotationDelayHoldMs = ${HOLD_MS}L
++  private val rotationDelayHandler = android.os.Handler(android.os.Looper.getMainLooper())
++  private var rotationDelayAppliedLandscape = false
++  private var rotationDelayPendingLandscape: Boolean? = null
++  private var rotationDelaySettingReadAt = 0L
++  private var rotationDelayEnabled = true
++  private var rotationDelayListener: android.view.OrientationEventListener? = null
++
++  private val rotationDelayRunnable = Runnable {
++    val pending = rotationDelayPendingLandscape
++    rotationDelayPendingLandscape = null
++    if (pending != null && rotationDelayEnabled && pending != rotationDelayAppliedLandscape) {
++      rotationDelayApply(pending)
++    }
++  }
++
++  private fun rotationDelayApply(landscape: Boolean) {
++    rotationDelayAppliedLandscape = landscape
++    // SENSOR_* rather than the fixed orientations: both portrait and both
++    // landscape directions stay usable, so the text is never upside down in the
++    // hand position the user picked.
++    requestedOrientation =
++      if (landscape) {
++        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
++      } else {
++        android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
++      }
++  }
++
++  private fun rotationDelayAutoRotateEnabled(): Boolean {
++    val now = android.os.SystemClock.elapsedRealtime()
++    if (now - rotationDelaySettingReadAt >= 500L) {
++      rotationDelaySettingReadAt = now
++      rotationDelayEnabled =
++        try {
++          val file = java.io.File(filesDir, "paseo-rotation.json")
++          if (file.exists()) {
++            org.json.JSONObject(file.readText()).optBoolean("autoRotate", true)
++          } else {
++            true
++          }
++        } catch (error: Exception) {
++          true
++        }
++      if (!rotationDelayEnabled) {
++        // Frozen where it is: drop the pending flip and stop applying new ones.
++        rotationDelayHandler.removeCallbacks(rotationDelayRunnable)
++        rotationDelayPendingLandscape = null
++      }
++    }
++    return rotationDelayEnabled
++  }
++
++  private fun rotationDelayOnOrientation(degrees: Int) {
++    // Read the switch before the angle so turning auto-rotate off takes effect
++    // even while the device lies flat.
++    if (!rotationDelayAutoRotateEnabled()) return
++    if (degrees == android.view.OrientationEventListener.ORIENTATION_UNKNOWN) return
++    val landscape = (degrees >= 45 && degrees < 135) || (degrees >= 225 && degrees < 315)
++    if (landscape == rotationDelayAppliedLandscape) {
++      rotationDelayHandler.removeCallbacks(rotationDelayRunnable)
++      rotationDelayPendingLandscape = null
++      return
++    }
++    if (rotationDelayPendingLandscape == landscape) return
++    rotationDelayHandler.removeCallbacks(rotationDelayRunnable)
++    rotationDelayPendingLandscape = landscape
++    rotationDelayHandler.postDelayed(rotationDelayRunnable, rotationDelayHoldMs)
++  }
++
++  private fun startRotationDelayListener() {
++    if (rotationDelayListener != null) return
++    val listener =
++      object :
++        android.view.OrientationEventListener(
++          this@MainActivity,
++          android.hardware.SensorManager.SENSOR_DELAY_UI,
++        ) {
++        override fun onOrientationChanged(orientation: Int) {
++          rotationDelayOnOrientation(orientation)
++        }
++      }
++    rotationDelayListener = listener
++    if (listener.canDetectOrientation()) listener.enable()
++  }
++
++  private fun stopRotationDelayListener() {
++    rotationDelayListener?.disable()
++    rotationDelayListener = null
++    rotationDelayHandler.removeCallbacks(rotationDelayRunnable)
++    rotationDelayPendingLandscape = null
++  }
++
++  private fun initRotationDelay() {
++    rotationDelayAppliedLandscape =
++      resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
++    // Lock to where the app started; every change after this is ours to time.
++    rotationDelayApply(rotationDelayAppliedLandscape)
++  }
++
++`;
++
++// onStart/onStop rather than onResume/onPause: the display-metrics plugin owns
++// onResume and refuses a MainActivity whose onResume it does not recognise. A
++// plugin array is also executed in reverse, so neither plugin can count on
++// running before the other. These two names belong to nobody else.
++const LIFECYCLE = [
++  { name: "onStart", call: "startRotationDelayListener()" },
++  { name: "onStop", call: "stopRotationDelayListener()" },
++];
++
++function matchingBrace(text, openIndex) {
++  if (openIndex === -1) return -1;
++  let depth = 0;
++  for (let i = openIndex; i < text.length; i += 1) {
++    const char = text[i];
++    if (char === "{") depth += 1;
++    else if (char === "}") {
++      depth -= 1;
++      if (depth === 0) return i;
++    }
++  }
++  return -1;
++}
++
++/** Adds `call` inside an existing `override fun <name>()` body. */
++function injectIntoOverride(contents, name, call) {
++  const nl = contents.includes("\r\n") ? "\r\n" : "\n";
++  const decl = new RegExp(`^([ \\t]*)override fun ${name}\\(\\)[ \\t]*\\{[ \\t]*\\r?$`, "m").exec(
++    contents,
++  );
++  if (!decl) return null;
++
++  const bodyStart = decl.index + decl[0].length;
++  const superCall = new RegExp(`^([ \\t]*)super\\.${name}\\(\\)[ \\t]*\\r?$`, "m").exec(
++    contents.slice(bodyStart),
++  );
++  const at = superCall ? bodyStart + superCall.index + superCall[0].length : bodyStart;
++  if (new RegExp(`^\\s*${call.replace(/[()]/g, "\\$&")}`).test(contents.slice(at))) {
++    return contents;
++  }
++  return contents.slice(0, at) + `${nl}${decl[1]}  ${call}` + contents.slice(at);
++}
++
++function appendOverride(contents, name, call) {
++  const nl = contents.includes("\r\n") ? "\r\n" : "\n";
++  const onCreate = /override fun onCreate\(/m.exec(contents);
++  if (!onCreate) {
++    throw new Error("[rotation-delay] MainActivity.kt has no onCreate to insert after");
++  }
++  const end = matchingBrace(contents, contents.indexOf("{", onCreate.index));
++  if (end === -1) {
++    throw new Error("[rotation-delay] MainActivity.kt: cannot find the end of onCreate");
++  }
++  const body = `${nl}${nl}  override fun ${name}() {${nl}    super.${name}()${nl}    ${call}${nl}  }`;
++  return contents.slice(0, end + 1) + body + contents.slice(end + 1);
++}
++
++function configureMainActivity(contents) {
++  let result = contents;
++  const nl = result.includes("\r\n") ? "\r\n" : "\n";
++
++  if (!result.includes(MARKER)) {
++    const classAnchor = /class\s+MainActivity\s*:\s*ReactActivity\(\)\s*\{\r?\n/;
++    const match = classAnchor.exec(result);
++    if (!match) {
++      throw new Error(
++        "[rotation-delay] MainActivity.kt does not declare `class MainActivity : ReactActivity() {`",
++      );
++    }
++    result = result.replace(classAnchor, () => `${match[0]}${HELPER.replace(/\n/g, nl)}`);
++  }
++
++  const onCreateCall = /^([ \t]*)super\.onCreate\((?:null|savedInstanceState)\)[ \t]*\r?$/m;
++  const onCreateMatch = onCreateCall.exec(result);
++  if (!onCreateMatch) {
++    throw new Error("[rotation-delay] MainActivity.kt has no `super.onCreate(...)` call");
++  }
++  const indent = onCreateMatch[1];
++  const superEnd = onCreateMatch.index + onCreateMatch[0].length;
++  // Display metrics must be re-applied before the orientation is locked, so sit
++  // below that call when the display-metrics plugin ran first.
++  const metricsCall = /^(?:[ \t]*\r?\n)*([ \t]*)applyDisplayMetricsFromActivity\(\)[ \t]*\r?$/m.exec(
++    result.slice(superEnd),
++  );
++  const initAt = metricsCall ? superEnd + metricsCall[0].length : superEnd;
++  if (!/^(?:[ \t]*\r?\n)*[ \t]*initRotationDelay\(\)/.test(result.slice(initAt))) {
++    result = result.slice(0, initAt) + `${nl}${indent}initRotationDelay()` + result.slice(initAt);
++  }
++
++  for (const { name, call } of LIFECYCLE) {
++    const injected = injectIntoOverride(result, name, call);
++    result = injected === null ? appendOverride(result, name, call) : injected;
++  }
++
++  for (const marker of [
++    "initRotationDelay()",
++    "startRotationDelayListener()",
++    "stopRotationDelayListener()",
++  ]) {
++    if (!result.includes(marker)) {
++      throw new Error(`[rotation-delay] MainActivity.kt post-check failed: ${marker} is missing`);
++    }
++  }
++  return result;
++}
++
++function withAndroidRotationDelay(config) {
++  return withMainActivity(config, (modConfig) => {
++    if (modConfig.modResults.language !== "kt") {
++      throw new Error("[rotation-delay] MainActivity is not Kotlin");
++    }
++    modConfig.modResults.contents = configureMainActivity(modConfig.modResults.contents);
++    return modConfig;
++  });
++}
++
++module.exports = withAndroidRotationDelay;
++module.exports.configureMainActivity = configureMainActivity;
+diff --git a/packages/app/src/agent-controls/labels.test.ts b/packages/app/src/agent-controls/labels.test.ts
+index 7310464..0cd5e60 100644
+--- a/packages/app/src/agent-controls/labels.test.ts
++++ b/packages/app/src/agent-controls/labels.test.ts
+@@ -40,4 +40,16 @@ describe("formatThinkingOptionLabel", () => {
+     expect(formatThinkingOptionLabel({ id: "xhigh" })).toBe("Extra high");
+     expect(formatThinkingOptionLabel({ id: "xhigh", label: "Extra high" })).toBe("Extra high");
+   });
++
++  it("drops the prefix agents already caption the option with", () => {
++    expect(formatThinkingOptionLabel({ id: "off", label: "Thinking Off" })).toBe("Off");
++    expect(formatThinkingOptionLabel({ id: "medium", label: "Thinking Medium" })).toBe("Medium");
++    expect(formatThinkingOptionLabel({ id: "high", label: "Thinking High" })).toBe("High");
++    expect(formatThinkingOptionLabel({ id: "xhigh", label: "Thinking Xhigh" })).toBe("Extra high");
++  });
++
++  it("leaves an unprefixed label alone", () => {
++    expect(formatThinkingOptionLabel({ id: "high", label: "High" })).toBe("High");
++    expect(formatThinkingOptionLabel({ id: "thinking" })).toBe("Thinking");
++  });
+ });
+diff --git a/packages/app/src/agent-controls/labels.ts b/packages/app/src/agent-controls/labels.ts
+index 704298f..dd1da9e 100644
+--- a/packages/app/src/agent-controls/labels.ts
++++ b/packages/app/src/agent-controls/labels.ts
+@@ -32,13 +32,21 @@ export function formatAgentModeLabel(mode: ControlLabelInput): string {
+   return formatControlLabel(mode, mode.label == null);
+ }
+ 
++/** Agents such as Kimi caption the entry themselves ("Thinking High"); the badge already sits under that caption. */
++const REDUNDANT_THINKING_PREFIX = /^thinking[\s:_-]+/i;
++
++function stripThinkingPrefix(label: string): string {
++  const stripped = label.replace(REDUNDANT_THINKING_PREFIX, "").trim();
++  return stripped || label;
++}
++
+ export function formatThinkingOptionLabel(option: ControlLabelInput): string {
+-  const rawLabel = (option.label ?? option.id).trim();
+-  const compactLabel = rawLabel.replace(/[\s_-]+/g, "").toLowerCase();
++  const label = stripThinkingPrefix((option.label ?? option.id).trim());
++  const compactLabel = label.replace(/[\s_-]+/g, "").toLowerCase();
+ 
+   if (compactLabel === "xhigh" || compactLabel === "extrahigh") {
+     return i18n.t("agentControls.thinking.extraHigh");
+   }
+ 
+-  return formatControlLabel(option, true);
++  return formatControlLabel({ id: option.id, label }, true);
+ }
+diff --git a/packages/app/src/android/rotation-delay.ts b/packages/app/src/android/rotation-delay.ts
+new file mode 100644
+index 0000000..ed1765b
+--- /dev/null
++++ b/packages/app/src/android/rotation-delay.ts
+@@ -0,0 +1,32 @@
++import * as FileSystem from "expo-file-system/legacy";
++import { Platform } from "react-native";
++
++/**
++ * Where the Android build reads the auto-rotate switch.
++ *
++ * The rotation controller lives in MainActivity (injected by the build repo's
++ * `with-android-rotation-delay` plugin) because only native code can hold an
++ * orientation. `documentDirectory` is the app's `filesDir`, so the controller
++ * reads the same path the app writes here. No file means enabled, which is what
++ * a fresh install gets.
++ */
++export const ROTATION_DELAY_FILE = "paseo-rotation.json";
++
++/** Last value written, so the many components reading settings write the file once. */
++let lastWritten: boolean | undefined;
++
++export async function syncRotationDelay(autoRotate: boolean): Promise<void> {
++  if (Platform.OS !== "android") return;
++  if (lastWritten === autoRotate) return;
++  const directory = FileSystem.documentDirectory;
++  if (!directory) return;
++  try {
++    await FileSystem.writeAsStringAsync(
++      `${directory}${ROTATION_DELAY_FILE}`,
++      JSON.stringify({ autoRotate }),
++    );
++    lastWritten = autoRotate;
++  } catch (error) {
++    console.warn("[rotation-delay] could not persist the auto-rotate switch", error);
++  }
++}
+diff --git a/packages/app/src/app/_layout.tsx b/packages/app/src/app/_layout.tsx
+index be692be..5eb9288 100644
+--- a/packages/app/src/app/_layout.tsx
++++ b/packages/app/src/app/_layout.tsx
+@@ -39,6 +39,7 @@ import {
+   useSyncExternalStore,
+ } from "react";
+ import { AppState, View } from "react-native";
++import { SystemBars } from "react-native-edge-to-edge";
+ import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
+ import { KeyboardProvider } from "react-native-keyboard-controller";
+ import { StyleSheet, useUnistyles } from "react-native-unistyles";
+@@ -967,6 +968,7 @@ function RootAppTree() {
+       onTouchStart={reportNativeUserActivity}
+       onTouchEnd={reportNativeUserActivity}
+     >
++      <SystemBars style="auto" />
+       <View style={layoutStyles.surfaceFill}>
+         <IconStrokeProvider>
+           <AddHostProvider>
+diff --git a/packages/app/src/background-work/index.tsx b/packages/app/src/background-work/index.tsx
+index f3dcab6..6817324 100644
+--- a/packages/app/src/background-work/index.tsx
++++ b/packages/app/src/background-work/index.tsx
+@@ -2,13 +2,18 @@ import { useCallback, useSyncExternalStore } from "react";
+ import { Text, View } from "react-native";
+ import { useTranslation } from "react-i18next";
+ import { StyleSheet } from "react-native-unistyles";
+-import { ComposerTrackPill, ComposerTrackRow } from "@/composer/tracks";
++import { ComposerTrackRow } from "@/composer/tracks";
++import { BackgroundTaskPillTrigger } from "@/composer/background-task-pill";
+ import { LiveElapsed } from "@/components/message";
+ import { Button } from "@/components/ui/button";
++import { MenuRoot, MenuSurface } from "@/components/ui/menu";
+ import type { PaseoAgentBackgroundWorkItem } from "@getpaseo/client";
+-import type { AgentBackgroundWorkSummary } from "@getpaseo/protocol/messages";
+ import { createHostBackgroundWorkModel } from "./host";
+-import { backgroundWorkCount, backgroundWorkText, listedBackgroundWork } from "./presentation";
++import {
++  backgroundWorkText,
++  resolveBackgroundWorkDisplay,
++  type BackgroundWorkDisplaySnapshot,
++} from "./presentation";
+ export { createHostBackgroundWorkModel } from "./host";
+ 
+ function kindKey(kind: string): "shell" | "monitor" | "other" {
+@@ -16,46 +21,22 @@ function kindKey(kind: string): "shell" | "monitor" | "other" {
+   return "other";
+ }
+ 
+-export function BackgroundWorkTrack({
++function BackgroundWorkPanelBody({
++  status,
++  items,
++  rows,
++  stops,
+   model,
+-  summary,
+-  bucket,
+ }: {
++  status: ReturnType<ReturnType<typeof createHostBackgroundWorkModel>["getSnapshot"]>["status"];
++  items: BackgroundWorkDisplaySnapshot["items"];
++  rows: PaseoAgentBackgroundWorkItem[];
++  stops: BackgroundWorkDisplaySnapshot["stops"];
+   model: ReturnType<typeof createHostBackgroundWorkModel>;
+-  summary: AgentBackgroundWorkSummary | undefined;
+-  /**
+-   * `running` while the agent's turn runs; `waiting` once only its counted background work is
+-   * alive; `null` when nothing listed is running.
+-   */
+-  bucket: "running" | "waiting" | null;
+ }) {
+   const { t } = useTranslation();
+-  const { items, status, stops } = useSyncExternalStore(
+-    model.subscribe,
+-    model.getSnapshot,
+-    model.getSnapshot,
+-  );
+-  const listed = items && listedBackgroundWork(items);
+-  const missing = Object.values(stops ?? {}).filter(
+-    (entry) => !items?.some((item) => item.stopToken === entry.item.stopToken),
+-  );
+-  const rows = [...(listed ?? []), ...missing.map((entry) => entry.item)];
+-  const visibleCount = backgroundWorkCount({ listed, status, summary }) || rows.length;
+-  if (visibleCount === 0) return null;
+   return (
+-    <ComposerTrackPill
+-      testID="background-work"
+-      panelTitle={t("message.backgroundWork.title")}
+-      segments={[
+-        {
+-          bucket,
+-          text:
+-            visibleCount === 1
+-              ? t("message.backgroundWork.pillOne")
+-              : t("message.backgroundWork.pillMany", { count: visibleCount }),
+-        },
+-      ]}
+-    >
++    <>
+       {status === "loading" || status === "stale" ? (
+         <ComposerTrackRow>
+           <Text style={styles.facts}>{t("message.backgroundWork.waiting")}</Text>
+@@ -85,7 +66,63 @@ export function BackgroundWorkTrack({
+           stopStatus={stops?.[item.stopToken ?? ""]?.status}
+         />
+       ))}
+-    </ComposerTrackPill>
++    </>
++  );
++}
++
++export function BackgroundWorkVoicePill({
++  model,
++  count,
++  quiet = false,
++}: {
++  model: ReturnType<typeof createHostBackgroundWorkModel>;
++  count: number;
++  quiet?: boolean;
++}) {
++  const { t } = useTranslation();
++  const { items, status, stops } = useSyncExternalStore(
++    model.subscribe,
++    model.getSnapshot,
++    model.getSnapshot,
++  );
++  const { visible, rows, visibleCount } = resolveBackgroundWorkDisplay({ items, stops }, count);
++  if (!visible) return null;
++  const effectiveQuiet =
++    rows.length > 0
++      ? rows.every((item) => item.countsAsRunning === false || item.kind === "monitor")
++      : quiet;
++  const accessibilityLabel =
++    visibleCount === 1
++      ? t("message.backgroundWork.pillOne")
++      : t("message.backgroundWork.pillMany", { count: visibleCount });
++  return (
++    <MenuRoot compactMode="sheet">
++      <BackgroundTaskPillTrigger
++        count={visibleCount}
++        quiet={effectiveQuiet}
++        testID="background-work"
++        accessibilityLabel={accessibilityLabel}
++      />
++      <MenuSurface
++        side="top"
++        align="end"
++        offset={6}
++        sheetTitle={`${t("message.backgroundWork.title")} (${visibleCount})`}
++        minWidth={280}
++        maxWidth={460}
++        maxHeight={400}
++        scrollable
++        testID="background-work-panel"
++      >
++        <BackgroundWorkPanelBody
++          status={status}
++          items={items}
++          rows={rows}
++          stops={stops}
++          model={model}
++        />
++      </MenuSurface>
++    </MenuRoot>
+   );
+ }
+ 
+diff --git a/packages/app/src/background-work/presentation.test.ts b/packages/app/src/background-work/presentation.test.ts
+index 20de13c..931f7f8 100644
+--- a/packages/app/src/background-work/presentation.test.ts
++++ b/packages/app/src/background-work/presentation.test.ts
+@@ -1,5 +1,10 @@
+-import { expect, test } from "vitest";
+-import { backgroundWorkCount, backgroundWorkText, listedBackgroundWork } from "./presentation";
++import { describe, expect, test } from "vitest";
++import {
++  backgroundWorkCount,
++  backgroundWorkText,
++  listedBackgroundWork,
++  resolveBackgroundWorkDisplay,
++} from "./presentation";
+ 
+ test("shows descriptions and commands once, with useful fallbacks", () => {
+   expect(
+@@ -42,4 +47,61 @@ test("before the list arrives, counts only work that cannot be a heartbeat", ()
+ test("keeps the pill, and so Retry, when the list fails to load", () => {
+   const summary = { count: 1, runningCount: 0 };
+   expect(backgroundWorkCount({ listed: null, status: "error", summary })).toBe(1);
++
++});
++
++describe("resolveBackgroundWorkDisplay", () => {
++  const itemA = {
++    id: "bg-1",
++    kind: "shell",
++    description: "Run tests",
++    startedAt: "2026-11-16T02:00:00Z",
++    stopToken: "tok-1",
++  };
++  const itemB = {
++    id: "bg-2",
++    kind: "monitor",
++    description: "Watch logs",
++    startedAt: "2026-11-16T02:01:00Z",
++    stopToken: "tok-2",
++  };
++
++  test("hides when count is zero and there are no live or failed-stop items", () => {
++    expect(resolveBackgroundWorkDisplay({ items: null }, 0)).toEqual({
++      visible: false,
++      rows: [],
++      visibleCount: 0,
++    });
++    expect(resolveBackgroundWorkDisplay({ items: [] }, 0)).toEqual({
++      visible: false,
++      rows: [],
++      visibleCount: 0,
++    });
++  });
++
++  test("shows count fallback while live items are still loading", () => {
++    expect(resolveBackgroundWorkDisplay({ items: null }, 2)).toEqual({
++      visible: true,
++      rows: [],
++      visibleCount: 2,
++    });
++  });
++
++  test("prefers live item count and retains failed stop entries after item exits", () => {
++    expect(resolveBackgroundWorkDisplay({ items: [itemA, itemB] }, 1)).toEqual({
++      visible: true,
++      rows: [itemA, itemB],
++      visibleCount: 2,
++    });
++    expect(
++      resolveBackgroundWorkDisplay(
++        { items: [], stops: { "tok-1": { status: "error", item: itemA } } },
++        0,
++      ),
++    ).toEqual({
++      visible: true,
++      rows: [itemA],
++      visibleCount: 1,
++    });
++  });
+ });
+diff --git a/packages/app/src/background-work/presentation.ts b/packages/app/src/background-work/presentation.ts
+index 9ee94e3..789fff2 100644
+--- a/packages/app/src/background-work/presentation.ts
++++ b/packages/app/src/background-work/presentation.ts
+@@ -1,4 +1,5 @@
+ import type { AgentBackgroundWorkSummary } from "@getpaseo/protocol/messages";
++import type { PaseoAgentBackgroundWorkItem } from "@getpaseo/client";
+ import { countedBackgroundWork } from "@getpaseo/protocol/agent-state-bucket";
+ 
+ /** Heartbeats have their own pill: the agent is not doing them between runs. */
+@@ -24,6 +25,31 @@ export function backgroundWorkCount({
+   return status === "error" ? (summary?.count ?? 0) : countedBackgroundWork(summary);
+ }
+ 
++export interface BackgroundWorkDisplaySnapshot {
++  items: PaseoAgentBackgroundWorkItem[] | null;
++  stops?: Record<string, { status: "pending" | "error"; item: PaseoAgentBackgroundWorkItem }>;
++}
++
++export interface BackgroundWorkDisplay {
++  visible: boolean;
++  rows: PaseoAgentBackgroundWorkItem[];
++  visibleCount: number;
++}
++
++export function resolveBackgroundWorkDisplay(
++  snapshot: BackgroundWorkDisplaySnapshot,
++  count: number,
++): BackgroundWorkDisplay {
++  // Heartbeats have their own pill, so they never count or list here.
++  const listed = snapshot.items ? listedBackgroundWork(snapshot.items) : null;
++  const missing = Object.values(snapshot.stops ?? {}).filter(
++    (entry) => !listed?.some((item) => item.stopToken === entry.item.stopToken),
++  );
++  const rows = [...(listed ?? []), ...missing.map((entry) => entry.item)];
++  const visibleCount = listed ? listed.length || rows.length : count || rows.length;
++  return { visible: visibleCount > 0, rows, visibleCount };
++}
++
+ export function backgroundWorkText(
+   item: { description: string | null; command?: string },
+   kind: string,
+diff --git a/packages/app/src/components/dsh-trajectory-sheet.tsx b/packages/app/src/components/dsh-trajectory-sheet.tsx
+new file mode 100644
+index 0000000..5faadf9
+--- /dev/null
++++ b/packages/app/src/components/dsh-trajectory-sheet.tsx
+@@ -0,0 +1,416 @@
++import { useEffect, useMemo, useState } from "react";
++import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from "react-native";
++import { StyleSheet, withUnistyles } from "react-native-unistyles";
++import { useTranslation } from "react-i18next";
++import { useSafeAreaInsets } from "react-native-safe-area-context";
++import type { DshTrajectoryPayload } from "@getpaseo/client/internal/daemon-client";
++import { BottomSheetScrollView } from "@gorhom/bottom-sheet";
++import { SheetHeaderView } from "@/components/adaptive-modal-sheet";
++import {
++  IsolatedBottomSheetModal,
++  useIsolatedBottomSheetVisibility,
++} from "@/components/ui/isolated-bottom-sheet-modal";
++import { useHostRuntimeClient } from "@/runtime/host-runtime";
++
++const ThemedBottomSheetModal = withUnistyles(IsolatedBottomSheetModal, (theme) => ({
++  backgroundStyle: {
++    backgroundColor: theme.colors.surface0,
++    borderTopLeftRadius: theme.borderRadius["2xl"],
++    borderTopRightRadius: theme.borderRadius["2xl"],
++  },
++  handleIndicatorStyle: { backgroundColor: theme.colors.palette.zinc[600] },
++}));
++
++type Row = DshTrajectoryPayload["rows"][number];
++type Turn = DshTrajectoryPayload["turns"][number];
++type Bucket = "duration" | "turns" | "calls";
++
++/** dsh's own colour language: model work reads violet, tool work reads amber. */
++const TOOL_COLOR = "#f59e0b";
++const ASSISTANT_COLOR = "#a855f7";
++const USER_COLOR = "#71717a";
++
++/**
++ * dsh's trajectory table: what the agent actually did, in its own terms — turn,
++ * step, tool, result. The rows come from the session transcript, which the
++ * daemon reads; the ACP stream carries none of it.
++ */
++export function DshTrajectorySheet({
++  serverId,
++  agentId,
++  open,
++  onClose,
++  contextPercent = null,
++}: {
++  serverId: string;
++  agentId: string;
++  open: boolean;
++  onClose: () => void;
++  /** The composer's context meter, so the summary matches the rest of the app. */
++  contextPercent?: number | null;
++}) {
++  const { t } = useTranslation();
++  const insets = useSafeAreaInsets();
++  const client = useHostRuntimeClient(serverId);
++  const [payload, setPayload] = useState<DshTrajectoryPayload | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const [loading, setLoading] = useState(false);
++  const [query, setQuery] = useState("");
++  const [bucket, setBucket] = useState<Bucket>("calls");
++
++  const { sheetRef, handleSheetChange, handleSheetDismiss } = useIsolatedBottomSheetVisibility({
++    visible: open,
++    onClose,
++  });
++
++  useEffect(() => {
++    if (!open || !client) {
++      return;
++    }
++    let cancelled = false;
++    setLoading(true);
++    setError(null);
++    void client
++      .getDshTrajectory(agentId)
++      .then((next) => {
++        if (!cancelled) {
++          setPayload(next);
++        }
++      })
++      .catch((cause: unknown) => {
++        if (!cancelled) {
++          setError(cause instanceof Error ? cause.message : String(cause));
++        }
++      })
++      .finally(() => {
++        if (!cancelled) {
++          setLoading(false);
++        }
++      });
++    return () => {
++      cancelled = true;
++    };
++  }, [agentId, client, open]);
++
++  const rows = useMemo(() => {
++    const all = payload?.rows ?? [];
++    const needle = query.trim().toLowerCase();
++    if (needle.length === 0) {
++      return all;
++    }
++    return all.filter((row) =>
++      `${row.name ?? ""}\n${row.text}\n${row.result ?? ""}`.toLowerCase().includes(needle),
++    );
++  }, [payload, query]);
++
++  const header = useMemo(() => ({ title: t("dshTrajectory.title") }), [t]);
++  const contentStyle = useMemo(() => ({ paddingBottom: insets.bottom + 16 }), [insets.bottom]);
++  const summary = payload?.summary ?? null;
++
++  return (
++    <ThemedBottomSheetModal
++      ref={sheetRef}
++      contextBridge={null}
++      enableDynamicSizing
++      maxDynamicContentSize={720}
++      onChange={handleSheetChange}
++      onDismiss={handleSheetDismiss}
++      backdropOpacity={0.45}
++      enablePanDownToClose
++    >
++      <SheetHeaderView header={header} onClose={onClose} />
++      <BottomSheetScrollView contentContainerStyle={contentStyle}>
++        {summary ? <SummaryBar summary={summary} contextPercent={contextPercent} /> : null}
++        {payload ? <Strip rows={payload.rows} turns={payload.turns} bucket={bucket} /> : null}
++        <View style={styles.toolbar}>
++          <View style={styles.buckets}>
++            {(["duration", "turns", "calls"] as const).map((value) => (
++              <Pressable
++                key={value}
++                onPress={() => setBucket(value)}
++                style={[styles.bucket, bucket === value ? styles.bucketActive : null]}
++              >
++                <Text
++                  style={[styles.bucketLabel, bucket === value ? styles.bucketLabelActive : null]}
++                >
++                  {t(`dshTrajectory.mode.${value}`)}
++                </Text>
++              </Pressable>
++            ))}
++          </View>
++          <TextInput
++            value={query}
++            onChangeText={setQuery}
++            placeholder={t("dshTrajectory.search")}
++            placeholderTextColor="#8b8b8b"
++            style={styles.search}
++            autoCapitalize="none"
++            autoCorrect={false}
++          />
++        </View>
++
++        {loading ? (
++          <View style={styles.state}>
++            <ActivityIndicator />
++          </View>
++        ) : error ? (
++          <Text style={styles.stateText}>{error}</Text>
++        ) : rows.length === 0 ? (
++          <Text style={styles.stateText}>{t("dshTrajectory.empty")}</Text>
++        ) : (
++          <FlatList
++            data={rows}
++            scrollEnabled={false}
++            keyExtractor={(row) => row.id}
++            renderItem={({ item }) => <TrajectoryRow row={item} />}
++          />
++        )}
++        {payload?.truncated ? (
++          <Text style={styles.stateText}>{t("dshTrajectory.truncated")}</Text>
++        ) : null}
++      </BottomSheetScrollView>
++    </ThemedBottomSheetModal>
++  );
++}
++
++function SummaryBar({
++  summary,
++  contextPercent,
++}: {
++  summary: DshTrajectoryPayload["summary"];
++  contextPercent: number | null;
++}) {
++  const { t } = useTranslation();
++  const seconds = summary.durationMs / 1_000;
++  const rate = seconds > 0 ? Math.round(summary.outputTokens / seconds) : 0;
++  const promptTokens = summary.inputTokens + summary.cachedInputTokens;
++  const cacheHit = promptTokens > 0 ? Math.round((summary.cachedInputTokens / promptTokens) * 100) : 0;
++  const total = summary.inputTokens + summary.cachedInputTokens + summary.outputTokens;
++  return (
++    <View style={styles.summary}>
++      <Text style={styles.summaryItem}>
++        {t("dshTrajectory.summary.turnsSteps", { turns: summary.turns, steps: summary.steps })}
++        {"  ·  "}
++        {t("dshTrajectory.summary.rate", { rate })}
++      </Text>
++      <Text style={styles.summaryItem}>
++        {t("dshTrajectory.summary.tokens", { tokens: formatTokens(total) })}
++        {"  ·  "}
++        {t("dshTrajectory.summary.cacheHit", { percent: cacheHit })}
++      </Text>
++      {contextPercent === null ? null : (
++        <Text style={styles.summaryItem}>
++          {t("dshTrajectory.summary.context", { percent: Math.round(contextPercent) })}
++        </Text>
++      )}
++    </View>
++  );
++}
++
++/**
++ * The strip above the table. dsh draws one bar per bucket; the toggles pick the
++ * bucket — every call, every turn, or a time slice — so a long session has a
++ * shape you can scan before reading any row.
++ */
++function Strip({ rows, turns, bucket }: { rows: Row[]; turns: Turn[]; bucket: Bucket }) {
++  const columns = useMemo(() => {
++    if (bucket === "calls") {
++      return rows.slice(-120).map((row) => ({
++        id: row.id,
++        tool: row.kind === "tool" ? 1 : 0,
++        assistant: row.kind === "assistant" ? 1 : 0,
++      }));
++    }
++    if (bucket === "turns") {
++      return turns.slice(-60).map((turn) => {
++        const mine = rows.filter((row) => row.turn === turn.turn);
++        return {
++          id: `turn-${turn.turn}`,
++          tool: mine.filter((row) => row.kind === "tool").length,
++          assistant: mine.filter((row) => row.kind === "assistant").length,
++        };
++      });
++    }
++    // Duration: one column per minute of the session's wall clock.
++    const start = turns.find((turn) => turn.startedAt !== null)?.startedAt ?? null;
++    if (start === null) {
++      return [];
++    }
++    const byMinute = new Map<number, { tool: number; assistant: number }>();
++    for (const row of rows) {
++      if (row.at === null) {
++        continue;
++      }
++      const minute = Math.floor((row.at - start) / 60_000);
++      const entry = byMinute.get(minute) ?? { tool: 0, assistant: 0 };
++      if (row.kind === "tool") {
++        entry.tool += 1;
++      } else if (row.kind === "assistant") {
++        entry.assistant += 1;
++      }
++      byMinute.set(minute, entry);
++    }
++    return Array.from(byMinute.entries())
++      .sort((left, right) => left[0] - right[0])
++      .map(([minute, counts]) => ({ id: `min-${minute}`, ...counts }));
++  }, [bucket, rows, turns]);
++
++  if (columns.length === 0) {
++    return null;
++  }
++  const peak = Math.max(1, ...columns.map((column) => Math.max(column.tool, column.assistant)));
++  return (
++    <View style={styles.strip}>
++      {columns.map((column) => (
++        <View key={column.id} style={styles.stripColumn}>
++          <View
++            style={[
++              styles.stripBar,
++              {
++                backgroundColor: ASSISTANT_COLOR,
++                height: 2 + (column.assistant / peak) * 12,
++                opacity: column.assistant > 0 ? 0.9 : 0.15,
++              },
++            ]}
++          />
++          <View
++            style={[
++              styles.stripBar,
++              {
++                backgroundColor: TOOL_COLOR,
++                height: 2 + (column.tool / peak) * 12,
++                opacity: column.tool > 0 ? 0.9 : 0.15,
++              },
++            ]}
++          />
++        </View>
++      ))}
++    </View>
++  );
++}
++
++function TrajectoryRow({ row }: { row: Row }) {
++  const { t } = useTranslation();
++  const color =
++    row.kind === "tool" ? TOOL_COLOR : row.kind === "assistant" ? ASSISTANT_COLOR : USER_COLOR;
++  const label =
++    row.kind === "tool"
++      ? (row.name ?? t("dshTrajectory.kind.tool"))
++      : t(`dshTrajectory.kind.${row.kind}`);
++  return (
++    <View style={styles.row}>
++      <View style={styles.rowHead}>
++        <View style={[styles.badge, { borderColor: color }]}>
++          <Text style={[styles.badgeLabel, { color }]}>{label}</Text>
++        </View>
++        {row.turn > 0 ? (
++          <Text style={styles.rowMeta}>
++            {t("dshTrajectory.turn")} {row.turn}
++            {row.step === null ? "" : ` · ${row.step}`}
++          </Text>
++        ) : null}
++        {row.status === "error" ? <Text style={styles.rowError}>{t("dshTrajectory.failed")}</Text> : null}
++      </View>
++      <Text style={styles.rowText} numberOfLines={4}>
++        {row.text}
++      </Text>
++      {row.result ? (
++        <Text style={styles.rowResult} numberOfLines={4}>
++          → {row.result}
++        </Text>
++      ) : null}
++    </View>
++  );
++}
++
++function formatTokens(count: number): string {
++  if (count < 1_000) {
++    return String(count);
++  }
++  if (count < 1_000_000) {
++    const thousands = count / 1_000;
++    return `${thousands < 10 ? thousands.toFixed(1) : Math.round(thousands)}k`;
++  }
++  return `${(count / 1_000_000).toFixed(1)}M`;
++}
++
++const styles = StyleSheet.create((theme) => ({
++  summary: {
++    flexDirection: "row",
++    flexWrap: "wrap",
++    gap: 12,
++    paddingHorizontal: 16,
++    paddingTop: 4,
++    paddingBottom: 8,
++  },
++  summaryItem: { color: theme.colors.foregroundMuted, fontSize: 12 },
++  strip: {
++    flexDirection: "row",
++    alignItems: "flex-end",
++    gap: 2,
++    paddingHorizontal: 16,
++    paddingBottom: 10,
++    height: 44,
++  },
++  stripColumn: { flex: 1, gap: 2, justifyContent: "flex-end" },
++  stripBar: { borderRadius: 2 },
++  toolbar: {
++    flexDirection: "row",
++    alignItems: "center",
++    gap: 8,
++    paddingHorizontal: 16,
++    paddingVertical: 8,
++  },
++  buckets: { flexDirection: "row", gap: 6 },
++  bucket: {
++    paddingHorizontal: 10,
++    paddingVertical: 4,
++    borderRadius: 9999,
++    borderWidth: 1,
++    borderColor: theme.colors.border,
++  },
++  bucketActive: { backgroundColor: theme.colors.surface2, borderColor: theme.colors.borderAccent },
++  bucketLabel: { color: theme.colors.foregroundMuted, fontSize: 12 },
++  bucketLabelActive: { color: theme.colors.foreground },
++  search: {
++    flex: 1,
++    borderWidth: 1,
++    borderColor: theme.colors.border,
++    borderRadius: theme.borderRadius.lg,
++    paddingHorizontal: 10,
++    paddingVertical: 6,
++    color: theme.colors.foreground,
++    backgroundColor: theme.colors.surface1,
++  },
++  state: { paddingVertical: 32, alignItems: "center" },
++  stateText: { paddingHorizontal: 16, paddingVertical: 24, color: theme.colors.foregroundMuted },
++  row: {
++    paddingHorizontal: 16,
++    paddingVertical: 10,
++    borderTopWidth: StyleSheet.hairlineWidth,
++    borderTopColor: theme.colors.border,
++    gap: 4,
++  },
++  rowHead: { flexDirection: "row", alignItems: "center", gap: 8 },
++  badge: {
++    paddingHorizontal: 6,
++    paddingVertical: 1,
++    borderRadius: 4,
++    borderWidth: 1,
++  },
++  badgeLabel: { fontSize: 10, fontWeight: theme.fontWeight.medium, letterSpacing: 0.5 },
++  rowMeta: { color: theme.colors.foregroundMuted, fontSize: 11 },
++  rowError: { color: theme.colors.statusDanger, fontSize: 11 },
++  rowText: {
++    color: theme.colors.foreground,
++    fontSize: 12,
++    lineHeight: 16,
++    fontFamily: theme.fontFamily.mono,
++  },
++  rowResult: {
++    color: theme.colors.foregroundMuted,
++    fontSize: 12,
++    lineHeight: 16,
++    fontFamily: theme.fontFamily.mono,
++  },
++}));
+diff --git a/packages/app/src/components/markdown/renderer.test.ts b/packages/app/src/components/markdown/renderer.test.ts
+index abe6190..728e5f7 100644
+--- a/packages/app/src/components/markdown/renderer.test.ts
++++ b/packages/app/src/components/markdown/renderer.test.ts
+@@ -628,6 +628,44 @@ describe("bare URL sentence punctuation", () => {
+   });
+ });
+ 
++describe("bare URLs with a port", () => {
++  it.each([
++    "http://127.0.0.1:8400/",
++    "http://127.0.0.1:8400",
++    "http://localhost:8400/admin",
++    "https://example.com:8443/a?b=1#c",
++  ])("keeps the whole destination in one link: %s", async (url) => {
++    const prepared = prepareMarkdownSource(`${url} 传图。`);
++    expect(prepared.render()).toBe(`<${url}> 传图。`);
++    const tree = await parseMarkdown(prepared.render());
++    expect(tree.children?.[0]?.children?.[0]).toEqual({
++      type: "Link",
++      attributes: { url },
++      children: [{ type: "Text", content: url }],
++    });
++  });
++
++  it("keeps CJK punctuation outside the link", async () => {
++    const tree = await parseMarkdown(
++      prepareMarkdownSource("开 http://127.0.0.1:8400/，传图。").render(),
++    );
++    expect(tree.children?.[0]?.children).toEqual([
++      { type: "Text", content: "开 " },
++      {
++        type: "Link",
++        attributes: { url: "http://127.0.0.1:8400/" },
++        children: [{ type: "Text", content: "http://127.0.0.1:8400/" }],
++      },
++      { type: "Text", content: "，传图。" },
++    ]);
++  });
++
++  it("leaves code spans and authored links untouched", () => {
++    const source = "`http://127.0.0.1:8400/` and [local](http://127.0.0.1:8400/)";
++    expect(prepareMarkdownSource(source).render()).toBe(source);
++  });
++});
++
+ it("requires workspace context for relative inline paths and escapes literal regex characters", () => {
+   const source = "`src/app/[id].tsx` and `src/a+b.ts` and `README.md` and `/tmp/file.ts`";
+   const withoutWorkspace = prepareMarkdownSource(source).linkRecognition.inlineCode;
+diff --git a/packages/app/src/components/markdown/source.ts b/packages/app/src/components/markdown/source.ts
+index 78fe974..9e3c39d 100644
+--- a/packages/app/src/components/markdown/source.ts
++++ b/packages/app/src/components/markdown/source.ts
+@@ -71,6 +71,36 @@ const FILE_NAME = String.raw`${PATH_SEGMENT}\.(?:${FILE_EXTENSIONS})`;
+ // Bare prose paths need a known extension, a line suffix, or at least two separators.
+ const PROSE_PATH = String.raw`(?:${PATH_PREFIX}${HAS_PATH_LETTER}${SEPARATED_PATH}|${HAS_PATH_LETTER}(?:${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT})*[\\/]${FILE_NAME}|${PATH_SEGMENT}(?:[\\/]${PATH_SEGMENT}){2,}|${SEPARATED_PATH}(?=:)))`;
+ 
++// MD4C's permissive autolink scanner stops at the colon before a port, so
++// `http://127.0.0.1:8400/` becomes a link to `http://127.0.0.1` and leaves
++// `:8400/` as prose: the link opens the wrong destination and copying it drops
++// the port. Wrapping the whole URL in an angle autolink keeps one link on native
++// and web alike. Only plain text nodes reach this; code, authored links and
++// image alt text stay untouched.
++const PORT_URL = String.raw`https?:\/\/[A-Za-z0-9\-._~%]+:\d{1,5}[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]*`;
++const PORT_URL_PATTERN = new RegExp(PORT_URL, "g");
++const HAS_PORT_URL = new RegExp(PORT_URL);
++
++function trimAutolink(url: string): string {
++  let end = url.length;
++  while (end > 0 && ".,;:!?".includes(url[end - 1])) end--;
++  while (end > 0 && (url[end - 1] === ")" || url[end - 1] === "]")) {
++    const close = url[end - 1];
++    const open = close === ")" ? "(" : "[";
++    const head = url.slice(0, end);
++    if (head.split(close).length > head.split(open).length) end--;
++    else break;
++  }
++  return url.slice(0, end);
++}
++
++function autolinkPortUrls(text: string): string {
++  return text.replace(PORT_URL_PATTERN, (match) => {
++    const url = trimAutolink(match);
++    return `<${url}>${match.slice(url.length)}`;
++  });
++}
++
+ function createTextPattern(path: string, forgeReferencePattern?: string): RegExp {
+   // Forge references come before paths so `group/project#12` is not read as a path.
+   const forgeReference = forgeReferencePattern ? `|${forgeReferencePattern}` : "";
+@@ -259,6 +289,7 @@ export function prepareMarkdownSource(
+     !source.includes("![") &&
+     !source.includes("||") &&
+     !source.includes("&") &&
++    !HAS_PORT_URL.test(source) &&
+     // Match content, header, and delimiter lines; quote-only lines count as blank.
+     !/^[\t >]*[^\t >\r\n][^\r\n]*(?:\r\n|\r|\n)[^\r\n]+(?:\r\n|\r|\n)(?=[\t >:|-]*\|)[\t >|]*:?-[-\t :|]*$/m.test(
+       source,
+@@ -373,9 +404,9 @@ export function prepareMarkdownSource(
+       edits.push({ start: start + match.index + 1, end: start + match.index + 1, text: " " });
+     }
+   }
+-  function adaptTextNode(start: number, end: number) {
++  function adaptTextNode(start: number, end: number, insideLink = false) {
+     const slice = source.slice(start, end);
+-    const text = slice.replace(
++    const text = (insideLink ? slice : autolinkPortUrls(slice)).replace(
+       /(?<!\\)(?:(&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);)|(\|\|))/g,
+       (match, entity: string | undefined, _bars: string | undefined, offset: number) => {
+         if (isOffsetInRanges(start + offset, mathRanges)) return match;
+@@ -385,7 +416,7 @@ export function prepareMarkdownSource(
+     );
+     if (text !== slice) edits.push({ start, end, text });
+   }
+-  function visit(node: Nodes, previous?: Nodes) {
++  function visit(node: Nodes, previous?: Nodes, insideLink = false) {
+     const position = node.position;
+     if (position?.start.offset !== undefined && position.end.offset !== undefined) {
+       const start = position.start.offset;
+@@ -406,10 +437,12 @@ export function prepareMarkdownSource(
+         if (!isOffsetInRanges(start, mathRanges)) collectImage(node, start, end);
+         return;
+       }
+-      if (node.type === "text") adaptTextNode(start, end);
++      if (node.type === "text" && !insideLink) adaptTextNode(start, end, insideLink);
++    }
++    if ("children" in node) {
++      const childInsideLink = insideLink || node.type === "link" || node.type === "linkReference";
++      node.children.forEach((child, index) => visit(child, node.children[index - 1], childInsideLink));
+     }
+-    if ("children" in node)
+-      node.children.forEach((child, index) => visit(child, node.children[index - 1]));
+   }
+   visit(getTree());
+   return {
+diff --git a/packages/app/src/components/question-form-card-core.test.ts b/packages/app/src/components/question-form-card-core.test.ts
+index f7a5171..96e8539 100644
+--- a/packages/app/src/components/question-form-card-core.test.ts
++++ b/packages/app/src/components/question-form-card-core.test.ts
+@@ -34,7 +34,7 @@ describe("question form card core", () => {
+     expect(resolveDismissLabel(questions)).toBe("Skip");
+   });
+ 
+-  test("requires a selection for option-only questions", () => {
++  test("accepts a typed answer for an option-only question", () => {
+     const questions = parseQuestionFormQuestions({
+       questions: [
+         {
+@@ -49,13 +49,44 @@ describe("question form card core", () => {
+     if (!questions) throw new Error("questions did not parse");
+     const [question] = questions;
+     if (!question) throw new Error("question missing");
+-    expect(questionShowsTextInput(question)).toBe(false);
+-    expect(areQuestionsAnswered(questions, {}, { 0: "freeform" })).toBe(false);
++    expect(questionShowsTextInput(question)).toBe(true);
++    expect(areQuestionsAnswered(questions, {}, { 0: "freeform" })).toBe(true);
++    expect(areQuestionsAnswered(questions, {}, {})).toBe(false);
+     expect(areQuestionsAnswered(questions, { 0: new Set([1]) }, {})).toBe(true);
+     expect(buildQuestionFormAnswers(questions, { 0: new Set([1]) }, {})).toEqual({
+       Response: "B",
+       "Pick one": "B",
+     });
++    expect(buildQuestionFormAnswers(questions, {}, { 0: "freeform" })).toEqual({
++      Response: "freeform",
++      "Pick one": "freeform",
++    });
++  });
++
++  test("accepts a typed answer for an option-only multi-select question", () => {
++    const questions = parseQuestionFormQuestions({
++      questions: [
++        {
++          question: "Which agents?",
++          header: "Scope",
++          options: [{ label: "Kimi Code" }, { label: "Codex" }],
++          multiSelect: true,
++        },
++      ],
++    });
++
++    if (!questions) throw new Error("questions did not parse");
++    expect(areQuestionsAnswered(questions, {}, { 0: "everything but OpenCode" })).toBe(true);
++    expect(buildQuestionFormAnswers(questions, {}, { 0: "everything but OpenCode" })).toEqual({
++      Scope: "everything but OpenCode",
++      "Which agents?": "everything but OpenCode",
++    });
++    expect(
++      buildQuestionFormAnswers(questions, { 0: new Set([0]) }, { 0: "everything but OpenCode" }),
++    ).toEqual({
++      Scope: "Kimi Code, everything but OpenCode",
++      "Which agents?": "Kimi Code, everything but OpenCode",
++    });
+   });
+ 
+   test("keeps checked options and appends the other answer for multi-select", () => {
+diff --git a/packages/app/src/components/question-form-card-core.ts b/packages/app/src/components/question-form-card-core.ts
+index 15b5b25..92d05f3 100644
+--- a/packages/app/src/components/question-form-card-core.ts
++++ b/packages/app/src/components/question-form-card-core.ts
+@@ -64,8 +64,17 @@ export function parseQuestionFormQuestions(input: unknown): QuestionFormQuestion
+   return questions.length > 0 ? questions : null;
+ }
+ 
+-export function questionShowsTextInput(question: QuestionFormQuestion): boolean {
+-  return question.options.length === 0 || question.allowOther;
++/**
++ * Every question takes a typed answer, including one that ships options.
++ *
++ * A provider that omits `allowOther` still accepts free-form text, and the card
++ * has no other way to reach it. Leaving the field hidden pushes the answer into
++ * the composer, which makes the client interrupt the running turn and re-prompt
++ * — a path where the answer can be queued and then dropped without ever reaching
++ * the session.
++ */
++export function questionShowsTextInput(_question: QuestionFormQuestion): boolean {
++  return true;
+ }
+ 
+ export function isQuestionAnswered(
+diff --git a/packages/app/src/components/question-form-card.browser.test.tsx b/packages/app/src/components/question-form-card.browser.test.tsx
+index 2c1e166..27333d3 100644
+--- a/packages/app/src/components/question-form-card.browser.test.tsx
++++ b/packages/app/src/components/question-form-card.browser.test.tsx
+@@ -116,6 +116,14 @@ const singleSelectQuestion = {
+   allowOther: true,
+ };
+ 
++// Kimi omits `allowOther` on a question that still accepts a typed answer.
++const optionOnlyQuestion = {
++  question: "Which local agents should the MCP browser server be wired into?",
++  header: "Scope",
++  options: [{ label: "Kimi Code" }, { label: "Codex CLI" }, { label: "Claude Code" }],
++  multiSelect: true,
++};
++
+ describe("QuestionFormCard other answers", () => {
+   it("keeps checked options when the other answer is typed afterwards (multi-select)", () => {
+     const card = mountCard(multiSelectQuestion);
+@@ -172,6 +180,15 @@ describe("QuestionFormCard other answers", () => {
+       "Which provider?": "Codex",
+     });
+   });
++
++  it("takes a typed answer for a question that ships only options", () => {
++    const card = mountCard(optionOnlyQuestion);
++
++    card.type("everything except OpenCode");
++    card.submit();
++
++    expect(card.submittedAnswers()).toEqual({ Scope: "everything except OpenCode" });
++  });
+ });
+ 
+ describe("QuestionFormCard explicit navigation", () => {
+diff --git a/packages/app/src/components/sidebar/sidebar-workspace-row-content.tsx b/packages/app/src/components/sidebar/sidebar-workspace-row-content.tsx
+index eaf0139..a8b58f4 100644
+--- a/packages/app/src/components/sidebar/sidebar-workspace-row-content.tsx
++++ b/packages/app/src/components/sidebar/sidebar-workspace-row-content.tsx
+@@ -32,7 +32,9 @@ import {
+ import { useAppSettings } from "@/hooks/use-settings";
+ import { useSidebarRowItems } from "@/components/sidebar/display-preferences/model";
+ import { WorkspaceHeartbeatCount } from "@/components/sidebar/workspace-heartbeat-count";
++import { WorkspaceQuietMonitorCount } from "@/components/sidebar/workspace-quiet-monitor-count";
+ import { WorkspaceWaitingCount } from "@/components/sidebar/workspace-waiting-count";
++import { useSessionStore } from "@/stores/session-store";
+ import { SIDEBAR_ROW_TITLE_LINE } from "@/components/sidebar/sidebar-metrics";
+ import { densityIconBox } from "@/styles/density";
+ import type { Theme } from "@/styles/theme";
+@@ -266,6 +268,8 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
+             )}
+             <WorkspaceTitleTrailing
+               workspaceKey={workspace.workspaceKey}
++              serverId={workspace.serverId}
++              workspaceId={workspace.workspaceId}
+               waitingOn={workspace.waitingOn}
+               heartbeatCount={workspace.heartbeatCount}
+             >
+@@ -334,16 +338,39 @@ function useRowTextStyles({
+  */
+ function WorkspaceTitleTrailing({
+   workspaceKey,
++  serverId,
++  workspaceId,
+   waitingOn,
+   heartbeatCount,
+   children,
+ }: {
+   workspaceKey: string;
++  serverId: string;
++  workspaceId: string;
+   waitingOn: number;
+   heartbeatCount: number;
+   children?: ReactNode;
+ }) {
+   const { waitingCount: showWaitingCount, heartbeats: showHeartbeats } = useSidebarRowItems();
++  const quietMonitorCount = useSessionStore((state) => {
++    const session = state.sessions[serverId];
++    if (!session) return 0;
++    let total = 0;
++    for (const agent of session.agents.values()) {
++      if (
++        agent.workspaceId === workspaceId &&
++        !agent.archivedAt &&
++        !agent.background &&
++        agent.backgroundWork
++      ) {
++        const count = agent.backgroundWork.count;
++        const running = agent.backgroundWork.runningCount ?? count;
++        const heartbeats = agent.backgroundWork.heartbeatCount ?? 0;
++        total += Math.max(0, count - running - heartbeats);
++      }
++    }
++    return total;
++  });
+   return (
+     <View style={styles.workspaceTitleTrailing}>
+       {showWaitingCount && waitingOn > 0 ? (
+@@ -354,6 +381,14 @@ function WorkspaceTitleTrailing({
+           />
+         </View>
+       ) : null}
++      {quietMonitorCount > 0 ? (
++        <View style={styles.titleLineBadge}>
++          <WorkspaceQuietMonitorCount
++            count={quietMonitorCount}
++            testID={`sidebar-workspace-quiet-monitor-count-${workspaceKey}`}
++          />
++        </View>
++      ) : null}
+       {showHeartbeats && heartbeatCount > 0 ? (
+         <View style={styles.titleLineBadge}>
+           <WorkspaceHeartbeatCount
+diff --git a/packages/app/src/components/sidebar/workspace-quiet-monitor-count.tsx b/packages/app/src/components/sidebar/workspace-quiet-monitor-count.tsx
+new file mode 100644
+index 0000000..4feb8da
+--- /dev/null
++++ b/packages/app/src/components/sidebar/workspace-quiet-monitor-count.tsx
+@@ -0,0 +1,41 @@
++import Radio from "lucide-react-native/icons/radio";
++import { memo } from "react";
++import { useTranslation } from "react-i18next";
++import { withUnistyles } from "react-native-unistyles";
++import {
++  type WorkspaceRowBadgeIconProps,
++  WorkspaceRowBadgeView,
++} from "@/components/sidebar/workspace-row-badge";
++
++const ThemedRadio = withUnistyles(Radio);
++
++function renderRadio(uniProps: WorkspaceRowBadgeIconProps) {
++  return <ThemedRadio uniProps={uniProps} />;
++}
++
++/**
++ * Quiet background monitors/daemons (for example local HTTP servers) running inside a workspace.
++ * Drawn in the muted tone beside heartbeats so they stay visible without turning the row active.
++ */
++export const WorkspaceQuietMonitorCount = memo(function WorkspaceQuietMonitorCount({
++  count,
++  testID,
++}: {
++  count: number;
++  testID?: string;
++}) {
++  const { t } = useTranslation();
++  return (
++    <WorkspaceRowBadgeView
++      icon={renderRadio}
++      label={String(count)}
++      tone="muted"
++      accessibilityLabel={
++        count === 1
++          ? t("message.backgroundWork.pillOne")
++          : t("message.backgroundWork.pillMany", { count })
++      }
++      testID={testID}
++    />
++  );
++});
+diff --git a/packages/app/src/composer/agent-controls/model-sheet.tsx b/packages/app/src/composer/agent-controls/model-sheet.tsx
+index c2ec97b..957803b 100644
+--- a/packages/app/src/composer/agent-controls/model-sheet.tsx
++++ b/packages/app/src/composer/agent-controls/model-sheet.tsx
+@@ -419,7 +419,8 @@ const styles = StyleSheet.create((theme) => ({
+     flexShrink: 0,
+   },
+   triggerThinking: {
+-    flexShrink: 0,
++    minWidth: 0,
++    flexShrink: 1,
+     color: theme.colors.foregroundExtraMuted,
+     fontSize: theme.fontSize.base,
+     fontWeight: theme.fontWeight.normal,
+diff --git a/packages/app/src/composer/background-task-pill.tsx b/packages/app/src/composer/background-task-pill.tsx
+new file mode 100644
+index 0000000..19dea3a
+--- /dev/null
++++ b/packages/app/src/composer/background-task-pill.tsx
+@@ -0,0 +1,201 @@
++import { useCallback, useMemo, type ReactElement } from "react";
++import { Text, View } from "react-native";
++import { Terminal } from "lucide-react-native";
++import { StyleSheet, withUnistyles } from "react-native-unistyles";
++import type { AgentBackgroundTasksPayload } from "@getpaseo/protocol/messages";
++import {
++  MenuRoot,
++  MenuSurface,
++  MenuTrigger,
++  menuRowContentInset,
++  useMenuContext,
++  type MenuTriggerState,
++} from "@/components/ui/menu";
++import { isWeb } from "@/constants/platform";
++import type { Theme } from "@/styles/theme";
++import { formatDuration } from "@/utils/time";
++
++const ThemedTerminal = withUnistyles(Terminal);
++
++const blueMapping = () => ({ color: "#3b82f6" });
++const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
++
++const taskPillStyles = StyleSheet.create((theme) => ({
++  pill: {
++    flexDirection: "row",
++    alignItems: "center",
++    gap: 4,
++    minHeight: 24,
++    paddingHorizontal: 8,
++    paddingVertical: 2,
++    borderRadius: 9999,
++    borderWidth: 1,
++    borderColor: theme.colors.borderAccent,
++    backgroundColor: theme.colors.surface1,
++    minWidth: 0,
++    flexShrink: 0,
++  },
++  pillActive: {
++    backgroundColor: theme.colors.surface2,
++  },
++  pillQuiet: {
++    borderColor: theme.colors.border,
++  },
++  count: {
++    color: "#3b82f6",
++    fontSize: 12,
++    fontWeight: theme.fontWeight.medium,
++    lineHeight: 14,
++  },
++  countQuiet: {
++    color: theme.colors.foregroundMuted,
++  },
++  detailContainer: {
++    paddingVertical: theme.spacing[2],
++    gap: theme.spacing[2],
++  },
++  taskItem: {
++    paddingHorizontal: menuRowContentInset(theme),
++    paddingVertical: theme.spacing[2],
++    borderBottomWidth: StyleSheet.hairlineWidth,
++    borderBottomColor: theme.colors.border,
++    gap: 4,
++  },
++  taskHeader: {
++    flexDirection: "row",
++    alignItems: "center",
++    justifyContent: "space-between",
++  },
++  taskId: {
++    fontSize: 11,
++    fontWeight: theme.fontWeight.medium,
++    color: "#3b82f6",
++    fontFamily: theme.fontFamily.mono,
++  },
++  taskElapsed: {
++    fontSize: 11,
++    color: theme.colors.foregroundExtraMuted,
++  },
++  taskCommand: {
++    fontSize: 12,
++    color: theme.colors.foreground,
++    fontFamily: theme.fontFamily.mono,
++  },
++  taskDesc: {
++    fontSize: 12,
++    color: theme.colors.foregroundMuted,
++  },
++  emptyText: {
++    paddingHorizontal: menuRowContentInset(theme),
++    paddingVertical: theme.spacing[3],
++    color: theme.colors.foregroundMuted,
++    fontSize: 12,
++  },
++}));
++
++interface BackgroundTaskPillProps {
++  backgroundTasks?: AgentBackgroundTasksPayload | null;
++}
++
++export function BackgroundTaskPill({
++  backgroundTasks,
++}: BackgroundTaskPillProps): ReactElement | null {
++  if (!backgroundTasks || backgroundTasks.count <= 0) {
++    return null;
++  }
++
++  return (
++    <MenuRoot compactMode="sheet">
++      <BackgroundTaskPillTrigger count={backgroundTasks.count} />
++      <MenuSurface
++        side="top"
++        align="end"
++        offset={6}
++        sheetTitle={`后台任务 (${backgroundTasks.count})`}
++        minWidth={280}
++        maxWidth={460}
++        maxHeight={400}
++        scrollable
++        testID="composer-background-task-panel"
++      >
++        <BackgroundTaskDetail tasks={backgroundTasks.tasks} />
++      </MenuSurface>
++    </MenuRoot>
++  );
++}
++
++export function BackgroundTaskPillTrigger({
++  count,
++  quiet = false,
++  testID = "composer-background-task-pill",
++  accessibilityLabel,
++}: {
++  count: number;
++  quiet?: boolean;
++  testID?: string;
++  accessibilityLabel?: string;
++}): ReactElement {
++  const { open } = useMenuContext("BackgroundTaskPillTrigger");
++  const accessibilityState = useMemo(() => ({ expanded: open }), [open]);
++  const ariaExpandedProps = isWeb ? { "aria-expanded": open } : null;
++  const pillStyle = useCallback(
++    ({ hovered, pressed, open: isOpen }: MenuTriggerState) => [
++      taskPillStyles.pill,
++      quiet && taskPillStyles.pillQuiet,
++      (hovered || pressed || isOpen) && taskPillStyles.pillActive,
++    ],
++    [quiet],
++  );
++
++  return (
++    <MenuTrigger
++      testID={testID}
++      accessibilityRole="button"
++      accessibilityLabel={accessibilityLabel ?? `后台任务: ${count} 个运行中`}
++      accessibilityState={accessibilityState}
++      {...ariaExpandedProps}
++      style={pillStyle}
++    >
++      <ThemedTerminal size={13} uniProps={quiet ? mutedMapping : blueMapping} />
++      <Text style={[taskPillStyles.count, quiet && taskPillStyles.countQuiet]}>{count}</Text>
++    </MenuTrigger>
++  );
++}
++
++function BackgroundTaskDetail({
++  tasks,
++}: {
++  tasks: AgentBackgroundTasksPayload["tasks"];
++}): ReactElement {
++  if (tasks.length === 0) {
++    return <Text style={taskPillStyles.emptyText}>当前没有正在运行的后台任务</Text>;
++  }
++
++  const now = Date.now();
++
++  return (
++    <View style={taskPillStyles.detailContainer}>
++      {tasks.map((task) => {
++        const elapsed = task.startedAt ? formatDuration(now - task.startedAt) : null;
++        return (
++          <View key={task.id} style={taskPillStyles.taskItem}>
++            <View style={taskPillStyles.taskHeader}>
++              <Text style={taskPillStyles.taskId}>{task.id}</Text>
++              {elapsed ? <Text style={taskPillStyles.taskElapsed}>已运行 {elapsed}</Text> : null}
++            </View>
++            {task.description ? (
++              <Text style={taskPillStyles.taskDesc} numberOfLines={2}>
++                {task.description}
++              </Text>
++            ) : null}
++            {task.command ? (
++              <Text style={taskPillStyles.taskCommand} numberOfLines={3}>
++                {task.command}
++              </Text>
++            ) : null}
++          </View>
++        );
++      })}
++    </View>
++  );
++}
+diff --git a/packages/app/src/composer/dock/index.native.tsx b/packages/app/src/composer/dock/index.native.tsx
+index 0936f79..cf75135 100644
+--- a/packages/app/src/composer/dock/index.native.tsx
++++ b/packages/app/src/composer/dock/index.native.tsx
+@@ -7,7 +7,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
+ import { HEADER_INNER_HEIGHT } from "@/constants/layout";
+ import { resolveContentMaxWidth, useAppSettings } from "@/hooks/use-settings";
+ import { KeyboardTranslateView } from "@/keyboard/shift";
+-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
++import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+ import { View, type LayoutChangeEvent, type ViewProps, StyleSheet } from "react-native";
+ import { StyleSheet as ThemedStyleSheet } from "react-native-unistyles";
+ import Animated, {
+@@ -24,6 +24,12 @@ import {
+   updateComposerCapacity,
+   type ComposerCapacity,
+ } from "./internal/capacity";
++import {
++  ComposerChromeContext,
++  ComposerChromeHeightContext,
++  useComposerChromeHeight,
++  updateChromeHeight,
++} from "./internal/chrome";
+ import { SPACING } from "@/styles/theme";
+ 
+ const ViewportSizing = createContext<SharedValue<ComposerCapacity | undefined> | null>(null);
+@@ -136,9 +142,11 @@ function ConstrainedComposerInputCap({
+   fullscreen: boolean;
+   children: ReactNode;
+ }) {
+-  const constraint = useAnimatedStyle(() => ({
+-    maxHeight: resolveInlineComposerCapacity(sizing.value?.capacity, compact),
+-  }));
++  const chrome = useComposerChromeHeight();
++  const constraint = useAnimatedStyle(() => {
++    const editing = resolveInlineComposerCapacity(sizing.value?.capacity, compact);
++    return { maxHeight: editing === undefined ? undefined : editing + chrome };
++  }, [chrome]);
+ 
+   return (
+     <Animated.View
+@@ -219,6 +227,14 @@ export function ComposerDock({
+   const insets = useSafeAreaInsets();
+   const contentMaxWidth = resolveContentMaxWidth(useAppSettings().settings);
+   const centeredClearance = useCenteredClearance(insets.bottom, fullscreen);
++  // Chrome the composer reports above its editing area. The compact cap budgets the
++  // text, so the tray and the import pill add to it rather than squeeze it.
++  const [chrome, setChrome] = useState(0);
++  const chromeHeights = useRef(new Map<string, number>());
++  const reportChrome = useCallback((key: string, height: number) => {
++    const total = updateChromeHeight(chromeHeights.current, key, height);
++    setChrome((current) => (current === total ? current : total));
++  }, []);
+   const placement = resolveComposerBottomPlacement({
+     safeAreaBottom: insets.bottom,
+     contentSpacing: SPACING[4],
+@@ -270,9 +286,13 @@ export function ComposerDock({
+             <ComposerViewportContent
+               style={fullscreen ? dockStyles.fullscreenSurface : dockStyles.centeredComposer}
+             >
+-              <View style={fullscreen ? fullscreenSurface : dockStyles.centeredComposerSurface}>
+-                {composer}
+-              </View>
++              <ComposerChromeContext.Provider value={reportChrome}>
++                <ComposerChromeHeightContext.Provider value={chrome}>
++                  <View style={fullscreen ? fullscreenSurface : dockStyles.centeredComposerSurface}>
++                    {composer}
++                  </View>
++                </ComposerChromeHeightContext.Provider>
++              </ComposerChromeContext.Provider>
+             </ComposerViewportContent>
+           </ComposerViewportContent>
+         </KeyboardTranslateView>
+@@ -315,15 +335,19 @@ export function ComposerDock({
+             style={fullscreen ? dockStyles.fullscreenSurface : dockStyles.composer}
+             onLayout={conversationReservation.measureSlot}
+           >
+-            <View
+-              style={
+-                fullscreen
+-                  ? fullscreenSurface
+-                  : [dockStyles.composer, { paddingBottom: placement.restingPadding }]
+-              }
+-            >
+-              {composer}
+-            </View>
++            <ComposerChromeContext.Provider value={reportChrome}>
++              <ComposerChromeHeightContext.Provider value={chrome}>
++                <View
++                  style={
++                    fullscreen
++                      ? fullscreenSurface
++                      : [dockStyles.composer, { paddingBottom: placement.restingPadding }]
++                  }
++                >
++                  {composer}
++                </View>
++              </ComposerChromeHeightContext.Provider>
++            </ComposerChromeContext.Provider>
+           </ComposerViewportContent>
+         </KeyboardTranslateView>
+       </View>
+diff --git a/packages/app/src/composer/dock/index.tsx b/packages/app/src/composer/dock/index.tsx
+index 1d0c4b6..613a7c8 100644
+--- a/packages/app/src/composer/dock/index.tsx
++++ b/packages/app/src/composer/dock/index.tsx
+@@ -15,6 +15,12 @@ import { View } from "react-native";
+ import { StyleSheet } from "react-native-unistyles";
+ import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
+ import { resolveInlineComposerCapacity } from "./internal/capacity";
++import {
++  ComposerChromeContext,
++  ComposerChromeHeightContext,
++  useComposerChromeHeight,
++  updateChromeHeight,
++} from "./internal/chrome";
+ import { useFullscreenSlotFrame } from "./internal/fullscreen";
+ import { useIsCompactFormFactor } from "@/constants/layout";
+ import { HEADER_INNER_HEIGHT } from "@/constants/layout";
+@@ -41,6 +47,14 @@ export function ComposerDock({
+     surfaceRef,
+     surfaceSize,
+   );
++  // Chrome the composer reports above its editing area. The compact cap budgets the
++  // text, so the tray and the import pill add to it rather than squeeze it.
++  const [chrome, setChrome] = useState(0);
++  const chromeHeights = useRef(new Map<string, number>());
++  const reportChrome = useCallback((key: string, height: number) => {
++    const total = updateChromeHeight(chromeHeights.current, key, height);
++    setChrome((current) => (current === total ? current : total));
++  }, []);
+   const constraint = useMemo(
+     () =>
+       surfaceSize?.height !== undefined
+@@ -65,7 +79,11 @@ export function ComposerDock({
+               : [styles.centeredComposer, constraint]
+           }
+         >
+-          {composer}
++          <ComposerChromeContext.Provider value={reportChrome}>
++            <ComposerChromeHeightContext.Provider value={chrome}>
++              {composer}
++            </ComposerChromeHeightContext.Provider>
++          </ComposerChromeContext.Provider>
+         </View>
+         {overlay}
+       </View>
+@@ -78,7 +96,11 @@ export function ComposerDock({
+           fullscreen ? [styles.fullscreenComposer, fullscreenFrame] : [styles.composer, constraint]
+         }
+       >
+-        {composer}
++        <ComposerChromeContext.Provider value={reportChrome}>
++          <ComposerChromeHeightContext.Provider value={chrome}>
++            {composer}
++          </ComposerChromeHeightContext.Provider>
++        </ComposerChromeContext.Provider>
+       </View>
+       {overlay}
+     </View>
+@@ -100,15 +122,12 @@ export function ComposerInputCap({
+ }) {
+   const compact = useIsCompactFormFactor();
+   const viewportHeight = useContext(ViewportHeightContext);
+-  const cap = useMemo(
+-    () =>
+-      !fullscreen && viewportHeight !== undefined
+-        ? inlineUnistylesStyle({
+-            maxHeight: resolveInlineComposerCapacity(viewportHeight, compact),
+-          })
+-        : undefined,
+-    [compact, fullscreen, viewportHeight],
+-  );
++  const chrome = useComposerChromeHeight();
++  const cap = useMemo(() => {
++    const editing = resolveInlineComposerCapacity(viewportHeight, compact);
++    if (fullscreen || editing === undefined) return undefined;
++    return inlineUnistylesStyle({ maxHeight: editing + chrome });
++  }, [chrome, compact, fullscreen, viewportHeight]);
+   return (
+     <View style={fullscreen ? styles.fullscreenFill : [styles.inputCap, cap]}>{children}</View>
+   );
+diff --git a/packages/app/src/composer/dock/internal/capacity.test.ts b/packages/app/src/composer/dock/internal/capacity.test.ts
+index a42a0df..576a14a 100644
+--- a/packages/app/src/composer/dock/internal/capacity.test.ts
++++ b/packages/app/src/composer/dock/internal/capacity.test.ts
+@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
+ import {
+   resolveCenteredClearance,
+   resolveComposerBottomPlacement,
++  resolveComposerSlotCapacity,
+   resolveInlineComposerCapacity,
+   resolveComposerCapacity,
+   updateComposerCapacity,
+@@ -207,3 +208,43 @@ describe("composer viewport", () => {
+     ).toBe(95);
+   });
+ });
++
++describe("composer slot chrome", () => {
++  const open = updateComposerCapacity(undefined, {
++    height: 582,
++    bottomInset: 24,
++    safeAreaBottom: 0,
++    centered: false,
++    keyboardShift: 308,
++    keyboardGap: 0,
++  });
++
++  it("adds the tray and the import pill on top of the editing budget", () => {
++    expect(resolveComposerSlotCapacity(open, { compact: true, fullscreen: false })).toBe(147);
++    expect(
++      resolveComposerSlotCapacity(open, { compact: true, fullscreen: false, chrome: 60 }),
++    ).toBe(207);
++  });
++
++  it("leaves the editing budget untouched by chrome", () => {
++    const withoutChrome = resolveComposerSlotCapacity(open, { compact: true, fullscreen: false })!;
++    const withChrome = resolveComposerSlotCapacity(open, {
++      compact: true,
++      fullscreen: false,
++      chrome: 60,
++    })!;
++    expect(withChrome - withoutChrome).toBe(60);
++  });
++
++  it("ignores chrome in fullscreen, which fills the viewport", () => {
++    expect(
++      resolveComposerSlotCapacity(open, { compact: true, fullscreen: true, chrome: 60 }),
++    ).toBe(582);
++  });
++
++  it("treats a negative chrome as none", () => {
++    expect(
++      resolveComposerSlotCapacity(open, { compact: true, fullscreen: false, chrome: -20 }),
++    ).toBe(147);
++  });
++});
+diff --git a/packages/app/src/composer/dock/internal/capacity.ts b/packages/app/src/composer/dock/internal/capacity.ts
+index a7b3dfd..6ddd43c 100644
+--- a/packages/app/src/composer/dock/internal/capacity.ts
++++ b/packages/app/src/composer/dock/internal/capacity.ts
+@@ -12,6 +12,8 @@ interface ComposerGeometry {
+ export interface ComposerCapacity {
+   keyboardReserve: number;
+   capacity: number;
++  /** The stationary viewport; a fullscreen composer fills it and lays out the keyboard itself. */
++  viewportHeight: number;
+ }
+ 
+ export function resolveComposerCapacity(input: ComposerGeometry): number {
+@@ -76,6 +78,7 @@ export function updateComposerCapacity(
+   return {
+     keyboardReserve,
+     capacity: resolveComposerCapacity({ ...input, keyboardShift: keyboardReserve }),
++    viewportHeight: input.height,
+   };
+ }
+ 
+@@ -88,3 +91,28 @@ export function resolveInlineComposerCapacity(
+   if (capacity === undefined) return undefined;
+   return compact ? capacity * 0.6 : capacity;
+ }
++
++export interface ComposerSlotLayout {
++  compact: boolean;
++  fullscreen: boolean;
++  /**
++   * Height of everything the composer shows above its editing area — the
++   * attachment tray, the import pill. The compact cap budgets the editing area,
++   * so this chrome adds to it; charging the chrome to the same budget left the
++   * text one line high and painted its overflow over the toolbar.
++   */
++  chrome?: number;
++}
++
++/** The bound on the composer slot: inline capacity, or the whole viewport in fullscreen. */
++export function resolveComposerSlotCapacity(
++  sizing: ComposerCapacity | undefined,
++  layout: ComposerSlotLayout,
++): number | undefined {
++  "worklet";
++  if (sizing === undefined) return undefined;
++  if (layout.fullscreen) return sizing.viewportHeight;
++  const editing = resolveInlineComposerCapacity(sizing.capacity, layout.compact);
++  if (editing === undefined) return undefined;
++  return editing + Math.max(0, layout.chrome ?? 0);
++}
+diff --git a/packages/app/src/composer/dock/internal/chrome.test.ts b/packages/app/src/composer/dock/internal/chrome.test.ts
+new file mode 100644
+index 0000000..a0de3d8
+--- /dev/null
++++ b/packages/app/src/composer/dock/internal/chrome.test.ts
+@@ -0,0 +1,31 @@
++import { describe, expect, it } from "vitest";
++import { updateChromeHeight } from "./chrome";
++
++describe("composer chrome totals", () => {
++  it("adds each reported row to the total", () => {
++    const heights = new Map<string, number>();
++    expect(updateChromeHeight(heights, "attachment-tray", 60)).toBe(60);
++    expect(updateChromeHeight(heights, "import-pill", 44)).toBe(104);
++  });
++
++  it("replaces a row instead of adding it twice", () => {
++    const heights = new Map<string, number>();
++    updateChromeHeight(heights, "attachment-tray", 60);
++    expect(updateChromeHeight(heights, "attachment-tray", 120)).toBe(120);
++    expect(updateChromeHeight(heights, "attachment-tray", 120)).toBe(120);
++  });
++
++  it("drops a row that reports zero", () => {
++    const heights = new Map<string, number>();
++    updateChromeHeight(heights, "attachment-tray", 60);
++    updateChromeHeight(heights, "import-pill", 44);
++    expect(updateChromeHeight(heights, "attachment-tray", 0)).toBe(44);
++    expect(heights.has("attachment-tray")).toBe(false);
++  });
++
++  it("treats a negative height as absent", () => {
++    const heights = new Map<string, number>();
++    expect(updateChromeHeight(heights, "attachment-tray", -20)).toBe(0);
++    expect(heights.size).toBe(0);
++  });
++});
+diff --git a/packages/app/src/composer/dock/internal/chrome.ts b/packages/app/src/composer/dock/internal/chrome.ts
+new file mode 100644
+index 0000000..5c2c667
+--- /dev/null
++++ b/packages/app/src/composer/dock/internal/chrome.ts
+@@ -0,0 +1,42 @@
++import { createContext, useContext } from "react";
++
++/**
++ * Reports the height of composer chrome that sits above the editing area — the
++ * attachment tray, the import pill. The dock adds the sum to the compact cap, so
++ * attachments grow the shell by their own height instead of coming out of the
++ * text's budget.
++ *
++ * Keyed because the composer and the draft tab each own a row; the last height a
++ * key reports replaces its previous one, and `0` removes it.
++ */
++export type ComposerChromeSink = (key: string, height: number) => void;
++
++export const ComposerChromeContext = createContext<ComposerChromeSink | null>(null);
++
++export function useComposerChromeSink(): ComposerChromeSink | null {
++  return useContext(ComposerChromeContext);
++}
++
++/** The total a reporting producer currently contributes, read by the cap that must add it. */
++export const ComposerChromeHeightContext = createContext(0);
++
++export function useComposerChromeHeight(): number {
++  return useContext(ComposerChromeHeightContext);
++}
++
++/** Apply one report and return the total the dock should add to its cap. */
++export function updateChromeHeight(
++  heights: Map<string, number>,
++  key: string,
++  height: number,
++): number {
++  const next = Math.max(0, height);
++  if (next === 0) {
++    heights.delete(key);
++  } else {
++    heights.set(key, next);
++  }
++  let total = 0;
++  for (const value of heights.values()) total += value;
++  return total;
++}
+diff --git a/packages/app/src/composer/draft/workspace-tab.tsx b/packages/app/src/composer/draft/workspace-tab.tsx
+index b7a0017..e174f73 100644
+--- a/packages/app/src/composer/draft/workspace-tab.tsx
++++ b/packages/app/src/composer/draft/workspace-tab.tsx
+@@ -10,6 +10,7 @@ import invariant from "tiny-invariant";
+ import { Composer } from "@/composer";
+ import { type ComposerEditingSession, useComposerFullscreen } from "@/composer/editing-session";
+ import { ComposerImportPill } from "@/composer/draft/import-pill";
++import { useComposerChromeSink } from "@/composer/dock/internal/chrome";
+ import { COMPOSER_PILL_CLEARANCE } from "@/composer/pill-styles";
+ import { composerWorkspaceAttachment } from "@/composer/attachments/workspace";
+ import { useAgentInputDraft } from "@/composer/draft/input-draft";
+@@ -554,6 +555,26 @@ export function WorkspaceDraftComposer({
+     focusInputRef.current?.();
+   }, []);
+   const importPillPress = resolveImportPillPress(onOpenImportSheet, isSubmitting);
++  // The pill row is composer chrome: the dock adds its height to the compact cap so
++  // the text keeps the budget it had before the pill appeared.
++  const chromeSink = useComposerChromeSink();
++  const showImportPill = Boolean(importPillPress) && !isComposerFullscreen;
++  const handleImportPillLayout = useCallback(
++    (event: import("react-native").LayoutChangeEvent) => {
++      chromeSink?.("import-pill", event.nativeEvent.layout.height);
++    },
++    [chromeSink],
++  );
++  useEffect(() => {
++    if (showImportPill) return;
++    chromeSink?.("import-pill", 0);
++  }, [showImportPill, chromeSink]);
++  useEffect(
++    () => () => {
++      chromeSink?.("import-pill", 0);
++    },
++    [chromeSink],
++  );
+   const composerAgentControls = useMemo(
+     () => ({
+       ...composerState.agentControls,
+@@ -571,6 +592,7 @@ export function WorkspaceDraftComposer({
+             isCompactFormFactor ? styles.importPillRowCompact : styles.importPillRowWide,
+           ]}
+           dataSet={CHAT_COLUMN_RAIL_DATASET}
++          onLayout={handleImportPillLayout}
+         >
+           <View style={styles.importPillContent}>
+             <ComposerImportPill onPress={importPillPress} />
+diff --git a/packages/app/src/composer/goal-pill.browser.test.tsx b/packages/app/src/composer/goal-pill.browser.test.tsx
+new file mode 100644
+index 0000000..1f04f67
+--- /dev/null
++++ b/packages/app/src/composer/goal-pill.browser.test.tsx
+@@ -0,0 +1,168 @@
++import React, { act, type ReactNode } from "react";
++import { createRoot, type Root } from "react-dom/client";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++import type { AgentGoalPayload } from "@getpaseo/protocol/messages";
++import { GoalPill } from "./goal-pill";
++
++// App sources compile against the classic JSX runtime, which expects React on the global.
++beforeEach(() => vi.stubGlobal("React", React));
++
++/**
++ * The real menu engine in a real browser: the pill only becomes a trigger there, and the panel is
++ * a portal, so a jsdom run would prove neither.
++ */
++
++const PANEL = "composer-goal-pill-panel";
++const STARTED_AT = Date.now() - 3_600_000;
++const ENDED_AT = STARTED_AT + 900_000;
++
++const GOAL: AgentGoalPayload = {
++  goalId: "goal-1",
++  objective: "在当前目录创建 goal-ok.txt 并写入 hello",
++  completionCriterion: "goal-ok.txt 存在，且内容为 hello",
++  status: "active",
++  turnsUsed: 7,
++  tokensUsed: 136_400,
++  inputTokens: 6_398_865,
++  startedAt: STARTED_AT,
++  updatedAt: STARTED_AT + 60_000,
++};
++
++/** A goal whose log carried cache reads, which the input row has to name. */
++const CACHED_GOAL: AgentGoalPayload = {
++  ...GOAL,
++  inputTokens: 1_203_194,
++  cachedInputTokens: 1_108_328,
++};
++/** A goal whose log carried no input measurement at all. */
++const OUTPUT_ONLY_GOAL: AgentGoalPayload = { ...GOAL, inputTokens: undefined };
++
++const CLEARED_GOAL: AgentGoalPayload = { ...GOAL, status: "cleared", endedAt: ENDED_AT };
++/** A goal whose create record carried no `time`, which the panel has to render without a start. */
++const UNSTARTED_GOAL: AgentGoalPayload = { ...GOAL, startedAt: undefined };
++
++interface Mounted {
++  root: Root;
++  container: HTMLDivElement;
++}
++
++const mounted: Mounted[] = [];
++
++function mount(node: ReactNode): void {
++  const container = document.createElement("div");
++  document.body.appendChild(container);
++  const root = createRoot(container);
++  act(() => root.render(node));
++  mounted.push({ root, container });
++}
++
++afterEach(() => {
++  for (const entry of mounted.splice(0)) {
++    act(() => entry.root.unmount());
++    entry.container.remove();
++  }
++});
++
++function element(testID: string): HTMLElement | null {
++  const found = document.querySelector(`[data-testid="${testID}"]`);
++  return found instanceof HTMLElement ? found : null;
++}
++
++function pill(): HTMLElement {
++  const trigger = element("composer-goal-pill");
++  if (trigger === null) {
++    throw new Error("goal pill did not render");
++  }
++  return trigger;
++}
++
++function openPanel(): void {
++  act(() => {
++    pill().click();
++  });
++}
++
++function fieldText(name: string): string | null {
++  return element(`${PANEL}-${name}`)?.textContent ?? null;
++}
++
++describe("goal pill detail panel", () => {
++  it("opens the details the pill has no room for", () => {
++    mount(<GoalPill goal={GOAL} provider="kimi" />);
++
++    expect(pill().textContent).toContain("目标进行中");
++    expect(pill().textContent).toContain("· 7 回合 · 136K · 入 6.4M");
++    expect(pill().getAttribute("aria-expanded")).toBe("false");
++    expect(element(PANEL)).toBeNull();
++
++    openPanel();
++
++    expect(pill().getAttribute("aria-expanded")).toBe("true");
++    expect(fieldText("objective")).toContain("goal-ok.txt");
++    expect(fieldText("criterion")).toContain("内容为 hello");
++    expect(fieldText("turns")).toContain("7 回合");
++    expect(fieldText("turns")).toContain("Paseo 按会话日志统计");
++    expect(fieldText("tokens")).toContain("136K tokens");
++    expect(fieldText("tokens")).toContain("136,400");
++    expect(fieldText("input-tokens")).toContain("6.4M tokens");
++    expect(fieldText("input-tokens")).toContain("6,398,865");
++    expect(fieldText("elapsed")).toBe("已跑1h");
++    expect(fieldText("started")).not.toBeNull();
++    expect(element(`${PANEL}-ended`)).toBeNull();
++  });
++
++  it("names the cache-read part of the input when the log reported one", () => {
++    mount(<GoalPill goal={CACHED_GOAL} />);
++    openPanel();
++
++    expect(fieldText("input-tokens")).toContain("1.2M tokens");
++    expect(fieldText("input-tokens")).toContain("其中缓存 1,108,328");
++  });
++
++  it("drops the input row when the log carried no input measurement", () => {
++    mount(<GoalPill goal={OUTPUT_ONLY_GOAL} />);
++
++    expect(pill().textContent).not.toContain("入 ");
++    openPanel();
++
++    expect(element(`${PANEL}-input-tokens`)).toBeNull();
++    expect(fieldText("tokens")).toContain("136K tokens");
++  });
++
++  it("keeps a finished goal readable after it is cleared", () => {
++    mount(<GoalPill goal={CLEARED_GOAL} />);
++
++    expect(pill().textContent).toContain("目标已清除");
++    openPanel();
++
++    expect(fieldText("elapsed")).toBe("已跑15m");
++    expect(fieldText("ended")).not.toBeNull();
++  });
++
++  it("drops the elapsed rows when the log never recorded a start", () => {
++    mount(<GoalPill goal={UNSTARTED_GOAL} />);
++    openPanel();
++
++    expect(element(`${PANEL}-started`)).toBeNull();
++    expect(element(`${PANEL}-elapsed`)).toBeNull();
++  });
++
++  it("renders nothing without a goal", () => {
++    mount(<GoalPill goal={null} provider="claude" />);
++
++    expect(element("composer-goal-pill")).toBeNull();
++  });
++
++  it("describes a Claude goal in Claude's terms, not Kimi's", () => {
++    mount(<GoalPill goal={GOAL} provider="claude" />);
++    openPanel();
++
++    expect(fieldText("turns")).toContain("7 回合");
++    expect(fieldText("turns")).toContain("Claude 只在评估目标时报自己的计数");
++    expect(fieldText("tokens")).toContain("Paseo 按响应累计的输出 token");
++    // Kimi's wording belongs to Kimi: it says Kimi reports the number, which is
++    // the opposite of what a Claude goal is.
++    expect(fieldText("turns")).not.toContain("Kimi");
++    expect(fieldText("tokens")).not.toContain("Kimi");
++  });
++});
+diff --git a/packages/app/src/composer/goal-pill.test.ts b/packages/app/src/composer/goal-pill.test.ts
+new file mode 100644
+index 0000000..2c20c7f
+--- /dev/null
++++ b/packages/app/src/composer/goal-pill.test.ts
+@@ -0,0 +1,137 @@
++import { describe, expect, it } from "vitest";
++import {
++  formatCompactTokens,
++  formatFullTokens,
++  formatGoalElapsed,
++  formatGoalInputUsage,
++  formatGoalUsageSuffix,
++  resolveGoalStatusLabel,
++  resolveGoalUsageHints,
++} from "./goal-pill";
++
++describe("resolveGoalUsageHints", () => {
++  it("says Kimi does not report a goal's turn count", () => {
++    expect(resolveGoalUsageHints("kimi").turns).toContain("Kimi 不提供这个数");
++  });
++
++  it("does not describe a Claude goal with Kimi's wording", () => {
++    const hints = resolveGoalUsageHints("claude");
++
++    expect(hints.turns).not.toContain("Kimi");
++    expect(hints.tokens).not.toContain("Kimi");
++    expect(hints.turns).toContain("Claude 只在评估目标时报自己的计数");
++  });
++
++  it("has wording for a provider it does not know", () => {
++    const hints = resolveGoalUsageHints("codex");
++
++    expect(hints.turns.length).toBeGreaterThan(0);
++    expect(hints.tokens.length).toBeGreaterThan(0);
++    expect(hints.turns).not.toContain("Kimi");
++  });
++
++  it("has wording for a goal with no provider at all", () => {
++    expect(resolveGoalUsageHints(undefined).turns).not.toContain("Kimi");
++  });
++});
++
++describe("resolveGoalStatusLabel", () => {
++  it.each([
++    ["active", "目标进行中"],
++    ["paused", "目标已暂停"],
++    ["blocked", "目标受阻"],
++    ["complete", "目标已完成"],
++    ["cleared", "目标已清除"],
++  ] as const)("labels %s", (status, label) => {
++    expect(resolveGoalStatusLabel(status)).toBe(label);
++  });
++});
++
++describe("formatCompactTokens", () => {
++  it.each([
++    [0, "0"],
++    [-1, "0"],
++    [999, "999"],
++    [12_300, "12.3K"],
++    [100_000, "100K"],
++    [1_234_567, "1.2M"],
++  ] as const)("formats %i as %s", (tokens, expected) => {
++    expect(formatCompactTokens(tokens)).toBe(expected);
++  });
++});
++
++describe("formatFullTokens", () => {
++  it.each([
++    [0, "0"],
++    [-1, "0"],
++    [999, "999"],
++    [12_300, "12,300"],
++    [1_234_567, "1,234,567"],
++  ] as const)("formats %i as %s", (tokens, expected) => {
++    expect(formatFullTokens(tokens)).toBe(expected);
++  });
++});
++
++describe("formatGoalUsageSuffix", () => {
++  it("joins turns and tokens", () => {
++    expect(formatGoalUsageSuffix(3, 12_300)).toBe("· 3 回合 · 12.3K");
++  });
++
++  it("drops the side that is zero", () => {
++    expect(formatGoalUsageSuffix(2, 0)).toBe("· 2 回合");
++    expect(formatGoalUsageSuffix(0, 500)).toBe("· 500");
++  });
++
++  it("appends the input side when the log carried one", () => {
++    expect(formatGoalUsageSuffix(3, 12_300, 1_200_000)).toBe("· 3 回合 · 12.3K · IN 1.2M");
++  });
++
++  it("leaves the suffix alone when there is no input count", () => {
++    expect(formatGoalUsageSuffix(3, 12_300, 0)).toBe("· 3 回合 · 12.3K");
++  });
++
++  it("returns null when the goal has no usage yet", () => {
++    expect(formatGoalUsageSuffix(0, 0)).toBeNull();
++  });
++});
++
++describe("formatGoalInputUsage", () => {
++  it("shows the summed input with the exact count", () => {
++    const usage = formatGoalInputUsage(1_203_194, undefined);
++    expect(usage?.value).toBe("1.2M tokens");
++    expect(usage?.hint).toContain("1,203,194");
++    expect(usage?.hint).toContain("每次请求都计入");
++  });
++
++  it("names the cache-read part when there was one", () => {
++    const usage = formatGoalInputUsage(1_203_194, 1_108_328);
++    expect(usage?.hint).toContain("其中缓存 1,108,328");
++  });
++
++  it("omits the cache note when nothing was cached", () => {
++    const usage = formatGoalInputUsage(1_203_194, 0);
++    expect(usage?.hint).not.toContain("缓存");
++  });
++
++  it("has nothing to show without an input count", () => {
++    expect(formatGoalInputUsage(undefined, undefined)).toBeNull();
++    expect(formatGoalInputUsage(0, 0)).toBeNull();
++  });
++});
++
++describe("formatGoalElapsed", () => {
++  const NOW = 1_790_500_000_000;
++
++  it("measures up to the end mark once the goal has ended", () => {
++    expect(formatGoalElapsed(NOW - 90_000, NOW - 30_000, NOW)).toBe("1m");
++  });
++
++  it("measures up to now while the goal is still running", () => {
++    expect(formatGoalElapsed(NOW - 45_000, null, NOW)).toBe("45s");
++    expect(formatGoalElapsed(NOW - 45_000, undefined, NOW)).toBe("45s");
++  });
++
++  it("has nothing to show without a start mark", () => {
++    expect(formatGoalElapsed(undefined, null, NOW)).toBeNull();
++  });
++});
+diff --git a/packages/app/src/composer/goal-pill.tsx b/packages/app/src/composer/goal-pill.tsx
+new file mode 100644
+index 0000000..213410e
+--- /dev/null
++++ b/packages/app/src/composer/goal-pill.tsx
+@@ -0,0 +1,421 @@
++import { useCallback, type ReactElement } from "react";
++import { Text, View } from "react-native";
++import { CircleAlert, CircleCheck, CircleDot, CircleSlash } from "lucide-react-native";
++import { StyleSheet, withUnistyles } from "react-native-unistyles";
++import type { AgentGoalPayload } from "@getpaseo/protocol/messages";
++import type { AgentProvider } from "@getpaseo/protocol/agent-types";
++import {
++  MenuRoot,
++  MenuSurface,
++  MenuTrigger,
++  menuRowContentInset,
++  type MenuTriggerState,
++} from "@/components/ui/menu";
++import { formatDuration, formatMessageTimestamp } from "@/utils/time";
++import type { Theme } from "@/styles/theme";
++import { assertUnreachable } from "@/utils/exhaustive";
++
++export type AgentGoalStatus = AgentGoalPayload["status"];
++
++const GOAL_STATUS_LABELS: Record<AgentGoalStatus, string> = {
++  active: "目标进行中",
++  paused: "目标已暂停",
++  blocked: "目标受阻",
++  complete: "目标已完成",
++  cleared: "目标已清除",
++};
++
++const ThemedActiveGlyph = withUnistyles(CircleDot);
++const ThemedPausedGlyph = withUnistyles(CircleSlash);
++const ThemedBlockedGlyph = withUnistyles(CircleAlert);
++const ThemedCompleteGlyph = withUnistyles(CircleCheck);
++
++const GOAL_STATUS_GLYPHS = {
++  active: ThemedActiveGlyph,
++  paused: ThemedPausedGlyph,
++  blocked: ThemedBlockedGlyph,
++  complete: ThemedCompleteGlyph,
++  cleared: ThemedPausedGlyph,
++} as const;
++
++const accentMapping = (theme: Theme) => ({ color: theme.colors.accent });
++const mutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
++const warningMapping = (theme: Theme) => ({ color: theme.colors.statusWarning });
++const successMapping = (theme: Theme) => ({ color: theme.colors.statusSuccess });
++
++/** Built once: a mapping rebuilt inline would hand `withUnistyles` a new function every render. */
++const GOAL_STATUS_COLOR_MAPPINGS: Record<AgentGoalStatus, (theme: Theme) => { color: string }> = {
++  active: accentMapping,
++  paused: mutedMapping,
++  blocked: warningMapping,
++  complete: successMapping,
++  cleared: mutedMapping,
++};
++
++const goalPillStyles = StyleSheet.create((theme) => ({
++  pill: {
++    flexDirection: "row",
++    alignItems: "center",
++    gap: 4,
++    minHeight: 24,
++    paddingHorizontal: 8,
++    paddingVertical: 2,
++    borderRadius: 9999,
++    borderWidth: 1,
++    borderColor: theme.colors.borderAccent,
++    backgroundColor: theme.colors.surface1,
++    minWidth: 0,
++    flexShrink: 1,
++  },
++  pillActive: {
++    backgroundColor: theme.colors.surface2,
++  },
++  label: {
++    fontSize: 12,
++    lineHeight: 14,
++    fontWeight: theme.fontWeight.medium,
++  },
++  labelActive: {
++    color: theme.colors.accent,
++  },
++  labelPaused: {
++    color: theme.colors.foregroundMuted,
++  },
++  labelBlocked: {
++    color: theme.colors.statusWarning,
++  },
++  labelComplete: {
++    color: theme.colors.statusSuccess,
++  },
++  usage: {
++    color: theme.colors.foregroundExtraMuted,
++    fontWeight: theme.fontWeight.normal,
++  },
++  // Detail rows sit on the same rail as a menu row's label, so the panel reads as one surface
++  // family whether its rows are pressable or plain.
++  field: {
++    flexDirection: "row",
++    alignItems: "flex-start",
++    gap: theme.spacing[2],
++    paddingHorizontal: menuRowContentInset(theme),
++    paddingVertical: theme.spacing[1],
++  },
++  fieldLabel: {
++    width: 56,
++    paddingTop: theme.spacing[1],
++    fontSize: theme.fontSize.sm,
++    color: theme.colors.foregroundMuted,
++  },
++  fieldBody: {
++    flex: 1,
++    gap: theme.spacing[1],
++  },
++  fieldValue: {
++    fontSize: theme.fontSize.sm,
++    lineHeight: theme.fontSize.sm * 1.5,
++    color: theme.colors.foreground,
++  },
++  fieldHint: {
++    fontSize: theme.fontSize.sm,
++    color: theme.colors.foregroundExtraMuted,
++  },
++}));
++
++const COMPACT_TOKEN_UNITS = [
++  { threshold: 1_000_000_000, divisor: 1_000_000_000, suffix: "B" },
++  { threshold: 1_000_000, divisor: 1_000_000, suffix: "M" },
++  { threshold: 1_000, divisor: 1_000, suffix: "K" },
++] as const;
++
++const DETAIL_PANEL_TEST_ID = "composer-goal-pill-panel";
++const DETAIL_SHEET_TITLE = "目标";
++const PANEL_MIN_WIDTH = 280;
++const PANEL_MAX_WIDTH = 520;
++const PANEL_MAX_HEIGHT = 440;
++/** Gap between the pill and its panel. Matches the track pills parked over the composer. */
++const PANEL_OFFSET = 12;
++
++/**
++ * What the panel says about a count the provider did not state itself. A bare count next to a
++ * token count reads as provider-reported, so the reader is told which is which — and that differs
++ * per provider: Kimi never reports how many turns a goal took, while Claude reports its own count
++ * only when the Stop hook evaluates the goal, which can be long after it was set.
++ */
++interface GoalUsageHints {
++  turns: string;
++  tokens: string;
++}
++
++const KIMI_GOAL_USAGE_HINTS: GoalUsageHints = {
++  turns: "Paseo 按会话日志统计，Kimi 不提供这个数",
++  tokens: "Kimi 报的累计输出 token",
++};
++
++const CLAUDE_GOAL_USAGE_HINTS: GoalUsageHints = {
++  turns: "Paseo 按回合统计，Claude 只在评估目标时报自己的计数",
++  tokens: "Paseo 按响应累计的输出 token",
++};
++
++const DEFAULT_GOAL_USAGE_HINTS: GoalUsageHints = {
++  turns: "Paseo 统计的回合数",
++  tokens: "Paseo 累计的输出 token",
++};
++
++export function resolveGoalUsageHints(provider: AgentProvider | null | undefined): GoalUsageHints {
++  if (provider === "kimi") {
++    return KIMI_GOAL_USAGE_HINTS;
++  }
++  if (provider === "claude") {
++    return CLAUDE_GOAL_USAGE_HINTS;
++  }
++  return DEFAULT_GOAL_USAGE_HINTS;
++}
++
++const INPUT_TOKENS_HINT = "Paseo 按响应累计的输入 token，同一段上下文每次请求都计入";
++
++export function resolveGoalStatusLabel(status: AgentGoalStatus): string {
++  return GOAL_STATUS_LABELS[status];
++}
++
++/** One decimal below 100 of the unit, whole numbers above it. */
++export function formatCompactTokens(tokens: number): string {
++  if (!Number.isFinite(tokens) || tokens <= 0) return "0";
++  for (const { threshold, divisor, suffix } of COMPACT_TOKEN_UNITS) {
++    if (tokens < threshold) continue;
++    const rounded = Math.round((tokens / divisor) * 10) / 10;
++    return `${rounded < 100 ? rounded.toFixed(1) : Math.round(rounded)}${suffix}`;
++  }
++  return String(Math.round(tokens));
++}
++
++/** Grouped digits, so the panel can show the exact count the compact form rounds off. */
++export function formatFullTokens(tokens: number): string {
++  if (!Number.isFinite(tokens) || tokens <= 0) return "0";
++  return String(Math.round(tokens)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
++}
++
++function goalUsageParts(turnsUsed: number, tokensUsed: number, inputTokens = 0): string[] {
++  const parts: string[] = [];
++  if (turnsUsed > 0) parts.push(`${Math.round(turnsUsed)} 回合`);
++  if (tokensUsed > 0) parts.push(formatCompactTokens(tokensUsed));
++  if (inputTokens > 0) parts.push(`IN ${formatCompactTokens(inputTokens)}`);
++  return parts;
++}
++
++export function formatGoalUsageSuffix(
++  turnsUsed: number,
++  tokensUsed: number,
++  inputTokens = 0,
++): string | null {
++  const parts = goalUsageParts(turnsUsed, tokensUsed, inputTokens);
++  return parts.length > 0 ? `· ${parts.join(" · ")}` : null;
++}
++
++/**
++ * The input side of a goal's usage, as a line for the panel: the summed input, and the cache-read
++ * part of it when the provider reported any. Null when the log carried no input at all, because a
++ * row reading zero would claim the goal read nothing.
++ */
++export function formatGoalInputUsage(
++  inputTokens: number | undefined,
++  cachedInputTokens: number | undefined,
++): { value: string; hint: string } | null {
++  if (inputTokens === undefined || inputTokens <= 0) return null;
++  const cached = cachedInputTokens !== undefined && cachedInputTokens > 0 ? cachedInputTokens : 0;
++  const hint =
++    cached > 0
++      ? `${formatFullTokens(inputTokens)} · 其中缓存 ${formatFullTokens(cached)} · ${INPUT_TOKENS_HINT}`
++      : `${formatFullTokens(inputTokens)} · ${INPUT_TOKENS_HINT}`;
++  return { value: `${formatCompactTokens(inputTokens)} tokens`, hint };
++}
++
++/**
++ * How long the goal has been running: up to `endedAt` once it ended, up to `now` while it is
++ * still going. Null without a start mark, because a goal whose start the log never recorded has
++ * no elapsed time to show — inventing one from epoch zero would read as 56 years.
++ */
++export function formatGoalElapsed(
++  startedAt: number | undefined,
++  endedAt: number | null | undefined,
++  now: number,
++): string | null {
++  if (startedAt === undefined) return null;
++  const end = endedAt === undefined || endedAt === null ? now : endedAt;
++  return formatDuration(end - startedAt);
++}
++
++function goalLabelStyle(status: AgentGoalStatus) {
++  switch (status) {
++    case "active":
++      return goalPillStyles.labelActive;
++    case "paused":
++    case "cleared":
++      return goalPillStyles.labelPaused;
++    case "blocked":
++      return goalPillStyles.labelBlocked;
++    case "complete":
++      return goalPillStyles.labelComplete;
++    default:
++      return assertUnreachable(status);
++  }
++}
++
++interface GoalPillProps {
++  goal: AgentGoalPayload | null | undefined;
++  /** Whose goal this is; decides what the panel says about the counters. */
++  provider?: AgentProvider | null;
++}
++
++export function GoalPill({ goal, provider }: GoalPillProps): ReactElement | null {
++  if (!goal) return null;
++  return (
++    <MenuRoot compactMode="sheet">
++      <GoalPillTrigger goal={goal} />
++      <MenuSurface
++        side="top"
++        align="start"
++        offset={PANEL_OFFSET}
++        sheetTitle={DETAIL_SHEET_TITLE}
++        minWidth={PANEL_MIN_WIDTH}
++        maxWidth={PANEL_MAX_WIDTH}
++        maxHeight={PANEL_MAX_HEIGHT}
++        scrollable
++        testID={DETAIL_PANEL_TEST_ID}
++      >
++        <GoalDetail goal={goal} provider={provider} />
++      </MenuSurface>
++    </MenuRoot>
++  );
++}
++
++function GoalPillTrigger({ goal }: { goal: AgentGoalPayload }): ReactElement {
++  const pillStyle = useCallback(
++    ({ hovered, pressed, open }: MenuTriggerState) => [
++      goalPillStyles.pill,
++      (hovered || pressed || open) && goalPillStyles.pillActive,
++    ],
++    [],
++  );
++  const label = resolveGoalStatusLabel(goal.status);
++  const Glyph = GOAL_STATUS_GLYPHS[goal.status];
++  const usageSuffix = formatGoalUsageSuffix(goal.turnsUsed, goal.tokensUsed, goal.inputTokens);
++  const accessibilityLabel = [
++    label,
++    ...goalUsageParts(goal.turnsUsed, goal.tokensUsed, goal.inputTokens),
++  ].join("，");
++
++  return (
++    <MenuTrigger
++      testID="composer-goal-pill"
++      accessibilityRole="button"
++      accessibilityLabel={`${accessibilityLabel}，查看目标详情`}
++      style={pillStyle}
++    >
++      <Glyph size={13} uniProps={GOAL_STATUS_COLOR_MAPPINGS[goal.status]} />
++      <Text style={[goalPillStyles.label, goalLabelStyle(goal.status)]} numberOfLines={1}>
++        {label}
++      </Text>
++      {usageSuffix ? (
++        <Text style={[goalPillStyles.label, goalPillStyles.usage]} numberOfLines={1}>
++          {usageSuffix}
++        </Text>
++      ) : null}
++    </MenuTrigger>
++  );
++}
++
++/**
++ * What the pill abbreviates. The goal text and the completion criterion are the two things the
++ * pill has no room for and the reader most often needs, so they lead.
++ */
++function GoalDetail({
++  goal,
++  provider,
++}: {
++  goal: AgentGoalPayload;
++  provider?: AgentProvider | null;
++}): ReactElement {
++  const elapsed = formatGoalElapsed(goal.startedAt, goal.endedAt, Date.now());
++  const endedAt = goal.endedAt;
++  const inputUsage = formatGoalInputUsage(goal.inputTokens, goal.cachedInputTokens);
++  const hints = resolveGoalUsageHints(provider);
++  return (
++    <>
++      <GoalDetailField
++        label="目标"
++        value={goal.objective}
++        testID={`${DETAIL_PANEL_TEST_ID}-objective`}
++      />
++      {goal.completionCriterion ? (
++        <GoalDetailField
++          label="完成判据"
++          value={goal.completionCriterion}
++          testID={`${DETAIL_PANEL_TEST_ID}-criterion`}
++        />
++      ) : null}
++      <GoalDetailField
++        label="回合"
++        value={`${Math.round(goal.turnsUsed)} 回合`}
++        hint={hints.turns}
++        testID={`${DETAIL_PANEL_TEST_ID}-turns`}
++      />
++      <GoalDetailField
++        label="输出"
++        value={`${formatCompactTokens(goal.tokensUsed)} tokens`}
++        hint={`${formatFullTokens(goal.tokensUsed)} · ${hints.tokens}`}
++        testID={`${DETAIL_PANEL_TEST_ID}-tokens`}
++      />
++      {inputUsage === null ? null : (
++        <GoalDetailField
++          label="输入"
++          value={inputUsage.value}
++          hint={inputUsage.hint}
++          testID={`${DETAIL_PANEL_TEST_ID}-input-tokens`}
++        />
++      )}
++      {goal.startedAt !== undefined ? (
++        <GoalDetailField
++          label="开始"
++          value={formatMessageTimestamp(new Date(goal.startedAt))}
++          testID={`${DETAIL_PANEL_TEST_ID}-started`}
++        />
++      ) : null}
++      {elapsed !== null ? (
++        <GoalDetailField label="已跑" value={elapsed} testID={`${DETAIL_PANEL_TEST_ID}-elapsed`} />
++      ) : null}
++      {endedAt !== undefined && endedAt !== null ? (
++        <GoalDetailField
++          label="结束"
++          value={formatMessageTimestamp(new Date(endedAt))}
++          testID={`${DETAIL_PANEL_TEST_ID}-ended`}
++        />
++      ) : null}
++      {goal.terminalReason ? (
++        <GoalDetailField
++          label="原因"
++          value={goal.terminalReason}
++          testID={`${DETAIL_PANEL_TEST_ID}-reason`}
++        />
++      ) : null}
++    </>
++  );
++}
++
++interface GoalDetailFieldProps {
++  label: string;
++  value: string;
++  hint?: string;
++  testID: string;
++}
++
++function GoalDetailField({ label, value, hint, testID }: GoalDetailFieldProps): ReactElement {
++  return (
++    <View style={goalPillStyles.field} testID={testID}>
++      <Text style={goalPillStyles.fieldLabel}>{label}</Text>
++      <View style={goalPillStyles.fieldBody}>
++        <Text style={goalPillStyles.fieldValue}>{value}</Text>
++        {hint === undefined ? null : <Text style={goalPillStyles.fieldHint}>{hint}</Text>}
++      </View>
++    </View>
++  );
++}
+diff --git a/packages/app/src/composer/index.tsx b/packages/app/src/composer/index.tsx
+index 04f9595..49bf834 100644
+--- a/packages/app/src/composer/index.tsx
++++ b/packages/app/src/composer/index.tsx
+@@ -83,6 +83,11 @@ import {
+   type DraftAgentControlsProps,
+ } from "@/composer/agent-controls";
+ import { ContextWindowMeter } from "@/components/context-window-meter";
++import { GoalPill } from "@/composer/goal-pill";
++import { BackgroundTaskPill } from "@/composer/background-task-pill";
++import { TrajectoryPill } from "@/composer/trajectory-pill";
++import { BackgroundWorkVoicePill, createHostBackgroundWorkModel } from "@/background-work";
++import { resolveBackgroundWorkDisplay } from "@/background-work/presentation";
+ import { useImageAttachmentPicker } from "@/hooks/use-image-attachment-picker";
+ import {
+   selectAgentOptimisticSteerContext,
+@@ -317,6 +322,21 @@ function buildRealtimeVoiceButtonStyle(pressed: boolean, voiceButtonDisabled: bo
+ 
+ const EMPTY_METRICS: AgentMetric[] = [];
+ 
++const EMPTY_BACKGROUND_WORK_SNAPSHOT: ReturnType<
++  ReturnType<typeof createHostBackgroundWorkModel>["getSnapshot"]
++> = {
++  status: "ready",
++  items: null,
++};
++
++const NOOP_BACKGROUND_WORK_MODEL: ReturnType<typeof createHostBackgroundWorkModel> = {
++  getSnapshot: () => EMPTY_BACKGROUND_WORK_SNAPSHOT,
++  dismissStop: noopCallback,
++  stopItem: async () => {},
++  retry: noopCallback,
++  subscribe: () => noopCallback,
++};
++
+ const EMPTY_AGENT_STATE = {
+   provider: null,
+   status: null,
+@@ -325,6 +345,11 @@ const EMPTY_AGENT_STATE = {
+   totalCostUsd: null,
+   sessionMetrics: EMPTY_METRICS,
+   model: null,
++  goal: null,
++  backgroundTasks: null,
++  // A daemon that predates the flag leaves it undefined. Assume the agent can
++  // steer then, so nothing changes for the providers that always could.
++  supportsSteering: true,
+ };
+ 
+ function buildAgentStateSelector(serverId: string, agentId: string) {
+@@ -340,6 +365,11 @@ function buildAgentStateSelector(serverId: string, agentId: string) {
+       totalCostUsd: usage?.totalCostUsd ?? null,
+       sessionMetrics: agent.sessionMetrics ?? EMPTY_METRICS,
+       model: agent.model ?? null,
++      goal: agent.goal ?? null,
++      backgroundTasks: agent.backgroundTasks ?? null,
++      supportsSteering:
++        (agent.capabilities?.supportsSteering ?? agent.capabilities?.supportsActiveTurnSteering) !==
++        false,
+     };
+   };
+ }
+@@ -1658,10 +1688,10 @@ function ComposerContentImpl({
+         agentIdRef.current,
+         text,
+         submitAttachments,
+-        appSettings.sendBehavior === "steer" ? "steer" : "interrupt",
++        appSettings.sendBehavior === "steer" && agentState.supportsSteering ? "steer" : "interrupt",
+       );
+     },
+-    [appSettings.sendBehavior, cwd, onMessageSent, t],
++    [agentState.supportsSteering, appSettings.sendBehavior, cwd, onMessageSent, t],
+   );
+ 
+   useEffect(() => {
+@@ -1768,6 +1798,7 @@ function ComposerContentImpl({
+     appSettings.sendBehavior,
+     hasPendingPermission,
+     supportsQueue,
++    agentState.supportsSteering,
+   );
+   const hasAgent = agentState.status !== null;
+ 
+@@ -2207,6 +2238,64 @@ function ComposerContentImpl({
+     ],
+   );
+ 
++  const goalPill = useMemo(
++    () => <GoalPill goal={agentState.goal} provider={agentState.provider} />,
++    [agentState.goal, agentState.provider],
++  );
++  const backgroundWorkCount = useSessionStore((state) => {
++    const session = state.sessions[serverId];
++    const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
++    const total = agent?.backgroundWork?.count ?? 0;
++    const heartbeats = agent?.backgroundWork?.heartbeatCount ?? 0;
++    return Math.max(0, total - heartbeats);
++  });
++  const backgroundWorkRunningCount = useSessionStore((state) => {
++    const session = state.sessions[serverId];
++    const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
++    const summary = agent?.backgroundWork;
++    return summary ? (summary.runningCount ?? summary.count) : 0;
++  });
++  const backgroundWorkModel = useMemo(
++    () => hasAgent && mode.showVoice ? createHostBackgroundWorkModel(serverId, agentId) : NOOP_BACKGROUND_WORK_MODEL,
++    [agentId, hasAgent, mode.showVoice, serverId],
++  );
++  const backgroundWorkSnapshot = useSyncExternalStore(
++    backgroundWorkModel.subscribe,
++    backgroundWorkModel.getSnapshot,
++    backgroundWorkModel.getSnapshot,
++  );
++  const hasHostBackgroundWork = hasAgent && mode.showVoice && resolveBackgroundWorkDisplay(backgroundWorkSnapshot, backgroundWorkCount).visible;
++  const isBackgroundWorkQuiet = backgroundWorkRunningCount === 0;
++  const backgroundWorkVoicePill = useMemo(
++    () =>
++      hasHostBackgroundWork ? (
++        <BackgroundWorkVoicePill
++          model={backgroundWorkModel}
++          count={backgroundWorkCount}
++          quiet={isBackgroundWorkQuiet}
++        />
++      ) : null,
++    [backgroundWorkCount, backgroundWorkModel, hasHostBackgroundWork, isBackgroundWorkQuiet],
++  );
++  const backgroundTaskPill = useMemo(
++    () => <BackgroundTaskPill backgroundTasks={agentState.backgroundTasks} />,
++    [agentState.backgroundTasks],
++  );
++  const backgroundTaskVoiceReplacement = backgroundWorkVoicePill ??
++    (mode.showVoice && agentState.backgroundTasks && agentState.backgroundTasks.count > 0 ? backgroundTaskPill : null);
++  const contextPercent = useMemo(() => {
++    const max = agentState.contextWindowMaxTokens;
++    const used = agentState.contextWindowUsedTokens;
++    if (typeof max !== "number" || typeof used !== "number" || max <= 0) return null;
++    return (used / max) * 100;
++  }, [agentState.contextWindowMaxTokens, agentState.contextWindowUsedTokens]);
++  const trajectoryPill = useMemo(
++    () => hasAgent && agentState.provider === "dsh" ? <TrajectoryPill serverId={serverId} agentId={agentId} contextPercent={contextPercent} /> : null,
++    [agentId, agentState.provider, contextPercent, hasAgent, serverId],
++  );
++  const voiceButtonReplacement = isCompactLayout && trajectoryPill
++    ? <TrajectoryPill serverId={serverId} agentId={agentId} compact contextPercent={contextPercent} />
++    : backgroundTaskVoiceReplacement;
+   const showsUsage = mode.showUsage;
+   const beforeVoiceContent = useMemo(
+     () =>
+@@ -2233,6 +2322,8 @@ function ComposerContentImpl({
+       agentState.totalCostUsd,
+       agentState.sessionMetrics,
+       controlSizing,
++      goalPill,
++      trajectoryPill,
+     ],
+   );
+ 
+@@ -2593,6 +2684,7 @@ function ComposerContentImpl({
+         disabled={isSubmitLoading}
+         leftContent={leftContent}
+         beforeVoiceContent={beforeVoiceContent}
++        voiceButtonReplacement={voiceButtonReplacement}
+         voiceModeContent={voiceModeContent}
+         activeActionContent={activeActionContent}
+         voiceServerId={serverId}
+@@ -2783,6 +2875,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
+     alignItems: "center",
+     gap: TOOLBAR_CONTROL_GAP,
+   },
++  composerToolbarSlot: {
++    flexDirection: "row",
++    alignItems: "center",
++    gap: theme.spacing[1],
++    flexShrink: 0,
++  },
+   contextWindowMeterSlot: {
+     ...toolbarSlot(),
+     flexShrink: 0,
+diff --git a/packages/app/src/composer/input/input.tsx b/packages/app/src/composer/input/input.tsx
+index 2002614..371da91 100644
+--- a/packages/app/src/composer/input/input.tsx
++++ b/packages/app/src/composer/input/input.tsx
+@@ -34,7 +34,7 @@ import {
+ } from "react";
+ import { StyleSheet, withUnistyles } from "react-native-unistyles";
+ import { useTranslation } from "react-i18next";
+-import type { Theme } from "@/styles/theme";
++import { SPACING, type Theme } from "@/styles/theme";
+ import {
+   controlSizingForLayout,
+   TOOLBAR_CONTROL_GAP,
+@@ -78,6 +78,7 @@ import {
+ import { isRasterImageFile } from "@/attachments/file-types";
+ import type { ComposerAttachment } from "@/attachments/types";
+ import type { ImageAttachment, MessagePayload, TextReplacement } from "@/composer/types";
++import { useComposerChromeSink } from "@/composer/dock/internal/chrome";
+ import { focusWithRetries } from "@/utils/web-focus";
+ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+ import { Shortcut } from "@/components/ui/shortcut";
+@@ -197,6 +198,8 @@ export interface MessageInputProps {
+   leftContent?: React.ReactNode;
+   /** Content to render on the right side before the voice button (e.g., context window meter) */
+   beforeVoiceContent?: React.ReactNode;
++  /** Replaces the dictation/voice button in the composer toolbar when provided. */
++  voiceButtonReplacement?: React.ReactNode;
+   /** The realtime voice mode button, which takes the trailing disc while there is nothing to send. */
+   voiceModeContent?: React.ReactNode;
+   /** Primary action to render when the agent is active and the composer has no sendable content. */
+@@ -1233,6 +1236,7 @@ interface ResolvedMessageInputProps {
+   disabled: boolean;
+   leftContent: React.ReactNode;
+   beforeVoiceContent: React.ReactNode;
++  voiceButtonReplacement: React.ReactNode;
+   voiceModeContent: React.ReactNode;
+   activeActionContent: React.ReactNode;
+   voiceServerId: string | undefined;
+@@ -1282,6 +1286,7 @@ function resolveMessageInputProps(props: MessageInputProps): ResolvedMessageInpu
+     disabled: props.disabled ?? false,
+     leftContent: props.leftContent,
+     beforeVoiceContent: props.beforeVoiceContent,
++    voiceButtonReplacement: props.voiceButtonReplacement,
+     voiceModeContent: props.voiceModeContent,
+     activeActionContent: props.activeActionContent,
+     voiceServerId: props.voiceServerId,
+@@ -1365,6 +1370,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+       disabled,
+       leftContent,
+       beforeVoiceContent,
++      voiceButtonReplacement,
+       voiceModeContent,
+       activeActionContent,
+       voiceServerId,
+@@ -2341,18 +2347,20 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+             {!isFullscreen && (
+               <View style={styles.rightButtonGroup}>
+                 {beforeVoiceContent}
+-                <VoiceButtonTooltip
+-                  visible={mode.showVoice}
+-                  onVoicePress={handleVoicePress}
+-                  isDictationStartEnabled={isDictationStartEnabled}
+-                  voiceButtonAccessibilityLabel={voiceButtonAccessibilityLabel}
+-                  voiceButtonStyle={voiceButtonStyle}
+-                  renderVoiceButtonIcon={renderVoiceButtonIcon}
+-                  voiceTooltipText={voiceTooltipText}
+-                  isRealtimeVoiceForCurrentAgent={isRealtimeVoiceForCurrentAgent}
+-                  voiceMuteToggleKeys={voiceMuteToggleKeys}
+-                  dictationToggleKeys={dictationToggleKeys}
+-                />
++                {voiceButtonReplacement ?? (
++                  <VoiceButtonTooltip
++                    visible={mode.showVoice}
++                    onVoicePress={handleVoicePress}
++                    isDictationStartEnabled={isDictationStartEnabled}
++                    voiceButtonAccessibilityLabel={voiceButtonAccessibilityLabel}
++                    voiceButtonStyle={voiceButtonStyle}
++                    renderVoiceButtonIcon={renderVoiceButtonIcon}
++                    voiceTooltipText={voiceTooltipText}
++                    isRealtimeVoiceForCurrentAgent={isRealtimeVoiceForCurrentAgent}
++                    voiceMuteToggleKeys={voiceMuteToggleKeys}
++                    dictationToggleKeys={dictationToggleKeys}
++                  />
++                )}
+                 <View style={styles.trailingDisc}>{sendButton}</View>
+               </View>
+             )}
+@@ -2371,6 +2379,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+         t,
+         leftContent,
+         beforeVoiceContent,
++        voiceButtonReplacement,
+         mode.showVoice,
+         showOverlay,
+         dictationStartError,
+@@ -2431,6 +2440,35 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+         handleRealtimeVoiceStop,
+       ],
+     );
++    // The tray sits above the editing area, so its height is chrome: the dock adds
++    // it to the compact cap instead of letting it eat the text's budget. The gap
++    // comes from the wrapper's `gap`, which only applies while the tray is mounted.
++    const chromeSink = useComposerChromeSink();
++    const handleAttachmentSlotLayout = useCallback(
++      (event: LayoutChangeEvent) => {
++        chromeSink?.("attachment-tray", event.nativeEvent.layout.height + SPACING[3]);
++      },
++      [chromeSink],
++    );
++    const measuredAttachmentSlot = useMemo(
++      () =>
++        attachmentSlot ? (
++          <View style={styles.attachmentSlot} onLayout={handleAttachmentSlotLayout}>
++            {attachmentSlot}
++          </View>
++        ) : null,
++      [attachmentSlot, handleAttachmentSlotLayout],
++    );
++    useEffect(() => {
++      if (attachmentSlot) return;
++      chromeSink?.("attachment-tray", 0);
++    }, [attachmentSlot, chromeSink]);
++    useEffect(
++      () => () => {
++        chromeSink?.("attachment-tray", 0);
++      },
++      [chromeSink],
++    );
+     return (
+       <View
+         ref={rootRef}
+@@ -2463,7 +2501,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
+           inputWrapperRef={inputWrapperRef}
+           inputWrapperStyle={inputWrapperCombinedStyle}
+           inputPointerEvents={surfacePresentation.input.pointerEvents}
+-          attachmentSlot={attachmentSlot}
++          attachmentSlot={measuredAttachmentSlot}
+           showFullscreenButton={shouldShowFullscreenControl(
+             isCompact,
+             readOnly,
+@@ -2526,6 +2564,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
+   // editor: it focuses, shows the keyboard, and places the caret. Reserved whether
+   // or not the glyph shows, so text never reflows when it appears.
+   compactTextInput: { paddingRight: 36 },
++  // Measured by the composer so the dock can charge the tray to the composer cap
++  // instead of the text's budget.
++  attachmentSlot: { flexShrink: 0 },
+   fullscreenTextSurface: { flex: 1, minHeight: 0 },
+   fullscreenTextInput: { flex: 1, height: "100%", textAlignVertical: "top" },
+   lineMeasurement: {
+@@ -2541,6 +2582,9 @@ const styles = StyleSheet.create((theme: Theme) => ({
+   textInputScrollWrapper: {
+     flexShrink: 1,
+     position: "relative",
++    // A cap that comes out short must cut the draft, not paint its last line over
++    // the toolbar below.
++    overflow: "hidden",
+   },
+   focusHintText: {
+     position: "absolute",
+diff --git a/packages/app/src/composer/input/state.test.ts b/packages/app/src/composer/input/state.test.ts
+index 011e86c..e78f330 100644
+--- a/packages/app/src/composer/input/state.test.ts
++++ b/packages/app/src/composer/input/state.test.ts
+@@ -198,16 +198,23 @@ describe("dictation transcript behavior", () => {
+ 
+ describe("composer send behavior", () => {
+   it("sends immediately when queue mode cannot advance past a permission", () => {
+-    expect(resolveActiveSendBehavior("queue", true, true)).toBe("interrupt");
+-    expect(resolveActiveSendBehavior("queue", false, true)).toBe("queue");
+-    expect(resolveActiveSendBehavior("steer", true, true)).toBe("steer");
++    expect(resolveActiveSendBehavior("queue", true, true, true)).toBe("interrupt");
++    expect(resolveActiveSendBehavior("queue", false, true, true)).toBe("queue");
++    expect(resolveActiveSendBehavior("steer", true, true, true)).toBe("steer");
+   });
+ 
+   it("steers instead of queueing on a host without a message queue, keeping the turn", () => {
+-    expect(resolveActiveSendBehavior("queue", false, false)).toBe("steer");
+-    expect(resolveActiveSendBehavior("queue", true, false)).toBe("interrupt");
+-    expect(resolveActiveSendBehavior("steer", false, false)).toBe("steer");
+-    expect(resolveActiveSendBehavior("interrupt", false, false)).toBe("interrupt");
++    expect(resolveActiveSendBehavior("queue", false, false, true)).toBe("steer");
++    expect(resolveActiveSendBehavior("queue", true, false, true)).toBe("interrupt");
++    expect(resolveActiveSendBehavior("steer", false, false, true)).toBe("steer");
++    expect(resolveActiveSendBehavior("interrupt", false, false, true)).toBe("interrupt");
++  });
++
++  it("reports a steer as an interrupt for an agent that cannot be steered", () => {
++    expect(resolveActiveSendBehavior("steer", false, false, false)).toBe("interrupt");
++    expect(resolveActiveSendBehavior("steer", false, true, false)).toBe("interrupt");
++    expect(resolveActiveSendBehavior("queue", false, false, false)).toBe("interrupt");
++    expect(resolveActiveSendBehavior("interrupt", false, false, false)).toBe("interrupt");
+   });
+ 
+   function actions() {
+diff --git a/packages/app/src/composer/input/state.ts b/packages/app/src/composer/input/state.ts
+index bac6ad7..8fff292 100644
+--- a/packages/app/src/composer/input/state.ts
++++ b/packages/app/src/composer/input/state.ts
+@@ -9,12 +9,17 @@ export function resolveActiveSendBehavior(
+   sendBehavior: SendBehavior,
+   hasPendingPermission: boolean,
+   hostHasMessageQueue: boolean,
++  supportsSteering: boolean,
+ ): SendBehavior {
++  // Steering a provider that cannot take a message into its running turn is not a
++  // third option: the daemon downgrades that request to an interrupt, so the
++  // composer says interrupt rather than promising a steer that never happens.
++  if (sendBehavior === "steer") return supportsSteering ? "steer" : "interrupt";
+   if (sendBehavior !== "queue") return sendBehavior;
+   if (hasPendingPermission) return "interrupt";
+   // COMPAT(agentMessageQueue): added in v0.18.2, remove gate after 2027-06-01.
+   // Steering keeps the running turn alive on a host that cannot hold the message.
+-  return hostHasMessageQueue ? "queue" : "steer";
++  return hostHasMessageQueue ? "queue" : supportsSteering ? "steer" : "interrupt";
+ }
+ 
+ interface ComposerSurfaceState {
+diff --git a/packages/app/src/composer/trajectory-pill.tsx b/packages/app/src/composer/trajectory-pill.tsx
+new file mode 100644
+index 0000000..8753fff
+--- /dev/null
++++ b/packages/app/src/composer/trajectory-pill.tsx
+@@ -0,0 +1,68 @@
++import { useState, type ReactElement } from "react";
++import { Pressable, Text, View } from "react-native";
++import { Route } from "lucide-react-native";
++import { StyleSheet, withUnistyles } from "react-native-unistyles";
++import { useTranslation } from "react-i18next";
++import { DshTrajectorySheet } from "@/components/dsh-trajectory-sheet";
++
++const ThemedRoute = withUnistyles(Route, (theme) => ({ color: theme.colors.foregroundMuted }));
++
++/**
++ * dsh's trajectory table, one press away. Only dsh keeps a transcript this
++ * readable, so the caller mounts it for that provider alone.
++ */
++export function TrajectoryPill({
++  serverId,
++  agentId,
++  compact = false,
++  contextPercent = null,
++}: {
++  serverId: string;
++  agentId: string;
++  compact?: boolean;
++  contextPercent?: number | null;
++}): ReactElement {
++  const { t } = useTranslation();
++  const [open, setOpen] = useState(false);
++
++  return (
++    <>
++      <Pressable
++        accessibilityRole="button"
++        accessibilityLabel={t("dshTrajectory.open")}
++        onPress={() => setOpen(true)}
++        style={({ pressed }) => [styles.pill, pressed ? styles.pillPressed : null]}
++      >
++        <View style={styles.icon}>
++          <ThemedRoute size={compact ? 16 : 14} />
++        </View>
++        <Text style={styles.label}>{t("dshTrajectory.title")}</Text>
++      </Pressable>
++      <DshTrajectorySheet
++        serverId={serverId}
++        agentId={agentId}
++        open={open}
++        onClose={() => setOpen(false)}
++        contextPercent={contextPercent}
++      />
++    </>
++  );
++}
++
++const styles = StyleSheet.create((theme) => ({
++  pill: {
++    flexDirection: "row",
++    alignItems: "center",
++    gap: 4,
++    minHeight: 24,
++    paddingHorizontal: 8,
++    paddingVertical: 2,
++    borderRadius: 9999,
++    borderWidth: 1,
++    borderColor: theme.colors.border,
++    backgroundColor: theme.colors.surface1,
++  },
++  pillPressed: { backgroundColor: theme.colors.surface2 },
++  icon: { alignItems: "center", justifyContent: "center" },
++  label: { color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 14 },
++}));
+diff --git a/packages/app/src/hooks/use-settings/index.ts b/packages/app/src/hooks/use-settings/index.ts
+index 79b9ada..7094d09 100644
+--- a/packages/app/src/hooks/use-settings/index.ts
++++ b/packages/app/src/hooks/use-settings/index.ts
+@@ -1,6 +1,7 @@
+-import { useCallback, useMemo } from "react";
++import { useCallback, useEffect, useMemo } from "react";
+ import AsyncStorage from "@react-native-async-storage/async-storage";
+ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
++import { syncRotationDelay } from "@/android/rotation-delay";
+ import { queryClient as appQueryClient } from "@/data/query-client";
+ import type { AppLanguage } from "@/i18n/locales";
+ import {
+@@ -179,6 +180,13 @@ export function useAppSettings(): UseAppSettingsReturn {
+   }, [queryClient]);
+   const settings = useMemo(() => normalizeAppSettings(data), [data]);
+ 
++  // Android reads the auto-rotate switch from a file, so mirror it here: every
++  // reader of settings keeps the file in step, including a restored backup that
++  // never touched the switch.
++  useEffect(() => {
++    void syncRotationDelay(settings.autoRotate);
++  }, [settings.autoRotate]);
++
+   return {
+     settings,
+     isLoading: isPending,
+diff --git a/packages/app/src/hooks/use-settings/storage.ts b/packages/app/src/hooks/use-settings/storage.ts
+index 99041b4..cad3924 100644
+--- a/packages/app/src/hooks/use-settings/storage.ts
++++ b/packages/app/src/hooks/use-settings/storage.ts
+@@ -123,6 +123,8 @@ export interface AppSettings {
+   /** How usage reads and which windows the sidebar summary shows. */
+   usage: UsagePreferences;
+   autoExpandReasoning: boolean;
++  /** Android only: rotate the window, with a hold before the flip. */
++  autoRotate: boolean;
+   chatDisplay: ChatDisplay;
+   chatOutlineEnabled: boolean;
+   vimKeybindings: boolean;
+@@ -183,6 +185,7 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
+   sidebarFooterItems: [],
+   usage: DEFAULT_USAGE_PREFERENCES,
+   autoExpandReasoning: false,
++  autoRotate: true,
+   chatDisplay: "collapseTurns",
+   chatOutlineEnabled: true,
+   vimKeybindings: false,
+@@ -287,6 +290,7 @@ const StoredAppSettingsSchema = z
+     sidebarFooterItems: z.array(z.object({ key: z.string(), visible: z.boolean() })).catch([]),
+     usage: UsagePreferencesSchema,
+     autoExpandReasoning: z.boolean().catch(false),
++    autoRotate: z.boolean().catch(true),
+     chatDisplay: z.enum(["full", "collapseToolCalls", "collapseTurns"]).optional().catch("full"),
+     // COMPAT(toolCallDetailLevel): replaced by chatDisplay in v0.13, remove after 2027-04-24.
+     toolCallDetailLevel: z
+diff --git a/packages/app/src/i18n/resources/ar.ts b/packages/app/src/i18n/resources/ar.ts
+index 87ce819..6d47287 100644
+--- a/packages/app/src/i18n/resources/ar.ts
++++ b/packages/app/src/i18n/resources/ar.ts
+@@ -2597,6 +2597,25 @@ export const ar: TranslationResources = {
+     sessionCost: "تكلفة الجلسة{{cost}}",
+     accessibility: "تم استخدام نافذة السياق{{percentage}}%",
+   },
++  dshTrajectory: {
++    mode: { duration: "Duration", turns: "Turns", calls: "Calls" },
++    summary: {
++      turnsSteps: "{{turns}} turns {{steps}} steps",
++      rate: "{{rate}} tok/s",
++      tokens: "{{tokens}} tok",
++      cacheHit: "Cache hit {{percent}}%",
++      context: "Context {{percent}}%",
++    },
++    title: "Trajectory",
++    open: "Open trajectory",
++    search: "Search tools, arguments or results",
++    empty: "This session has no trajectory yet",
++    truncated: "Showing the most recent rows only",
++    turn: "Turn",
++    failed: "failed",
++    filter: { all: "All", tool: "Tools", assistant: "Assistant" },
++    kind: { tool: "Tool", assistant: "Assistant", user: "User" },
++  },
+   review: {
+     feedback: {
+       send: "إرسال الملاحظات ({{count}})",
+@@ -2959,6 +2978,10 @@ export const ar: TranslationResources = {
+     },
+     general: {
+       title: "عام",
++      autoRotate: {
++        label: "التدوير التلقائي",
++        description: "ينتظر 500 مللي ثانية بعد إمالة الجهاز قبل التدوير حتى لا تؤدي إمالة قصيرة إلى قلب الشاشة",
++      },
+       sending: "الإرسال",
+       setup: {
+         label: "الإعداد",
+diff --git a/packages/app/src/i18n/resources/en.ts b/packages/app/src/i18n/resources/en.ts
+index 1b32da1..61d55d1 100644
+--- a/packages/app/src/i18n/resources/en.ts
++++ b/packages/app/src/i18n/resources/en.ts
+@@ -2613,6 +2613,25 @@ export const en = {
+     sessionCost: "Session cost {{cost}}",
+     accessibility: "Context window {{percentage}}% used",
+   },
++  dshTrajectory: {
++    mode: { duration: "Duration", turns: "Turns", calls: "Calls" },
++    summary: {
++      turnsSteps: "{{turns}} turns {{steps}} steps",
++      rate: "{{rate}} tok/s",
++      tokens: "{{tokens}} tok",
++      cacheHit: "Cache hit {{percent}}%",
++      context: "Context {{percent}}%",
++    },
++    title: "Trajectory",
++    open: "Open trajectory",
++    search: "Search tools, arguments or results",
++    empty: "This session has no trajectory yet",
++    truncated: "Showing the most recent rows only",
++    turn: "Turn",
++    failed: "failed",
++    filter: { all: "All", tool: "Tools", assistant: "Assistant" },
++    kind: { tool: "Tool", assistant: "Assistant", user: "User" },
++  },
+   review: {
+     feedback: {
+       send: "Send feedback ({{count}})",
+@@ -3068,6 +3087,10 @@ export const en = {
+     },
+     general: {
+       title: "General",
++      autoRotate: {
++        label: "Auto-rotate",
++        description: "Wait 500 ms after the device is tilted before rotating, so a brief tilt does not flip the screen",
++      },
+       sending: "Sending",
+       setup: {
+         label: "Setup",
+diff --git a/packages/app/src/i18n/resources/es.ts b/packages/app/src/i18n/resources/es.ts
+index 64f7dbb..d7b1340 100644
+--- a/packages/app/src/i18n/resources/es.ts
++++ b/packages/app/src/i18n/resources/es.ts
+@@ -2640,6 +2640,25 @@ export const es: TranslationResources = {
+     sessionCost: "Costo de la sesión{{cost}}",
+     accessibility: "Ventana de contexto{{percentage}}% utilizada",
+   },
++  dshTrajectory: {
++    mode: { duration: "Duration", turns: "Turns", calls: "Calls" },
++    summary: {
++      turnsSteps: "{{turns}} turns {{steps}} steps",
++      rate: "{{rate}} tok/s",
++      tokens: "{{tokens}} tok",
++      cacheHit: "Cache hit {{percent}}%",
++      context: "Context {{percent}}%",
++    },
++    title: "Trajectory",
++    open: "Open trajectory",
++    search: "Search tools, arguments or results",
++    empty: "This session has no trajectory yet",
++    truncated: "Showing the most recent rows only",
++    turn: "Turn",
++    failed: "failed",
++    filter: { all: "All", tool: "Tools", assistant: "Assistant" },
++    kind: { tool: "Tool", assistant: "Assistant", user: "User" },
++  },
+   review: {
+     feedback: {
+       send: "Enviar comentarios ({{count}})",
+@@ -2968,6 +2987,10 @@ export const es: TranslationResources = {
+     },
+     general: {
+       title: "General",
++      autoRotate: {
++        label: "Rotación automática",
++        description: "Espera 500 ms tras inclinar el dispositivo antes de girar, para que una inclinación breve no voltee la pantalla",
++      },
+       sending: "Envío",
+       setup: {
+         label: "Configuración",
+diff --git a/packages/app/src/i18n/resources/fr.ts b/packages/app/src/i18n/resources/fr.ts
+index d961a62..6912bfe 100644
+--- a/packages/app/src/i18n/resources/fr.ts
++++ b/packages/app/src/i18n/resources/fr.ts
+@@ -2637,6 +2637,25 @@ export const fr: TranslationResources = {
+     sessionCost: "Coût de la session : {{cost}}",
+     accessibility: "Fenêtre de contexte : {{percentage}} % utilisés",
+   },
++  dshTrajectory: {
++    mode: { duration: "Duration", turns: "Turns", calls: "Calls" },
++    summary: {
++      turnsSteps: "{{turns}} turns {{steps}} steps",
++      rate: "{{rate}} tok/s",
++      tokens: "{{tokens}} tok",
++      cacheHit: "Cache hit {{percent}}%",
++      context: "Context {{percent}}%",
++    },
++    title: "Trajectory",
++    open: "Open trajectory",
++    search: "Search tools, arguments or results",
++    empty: "This session has no trajectory yet",
++    truncated: "Showing the most recent rows only",
++    turn: "Turn",
++    failed: "failed",
++    filter: { all: "All", tool: "Tools", assistant: "Assistant" },
++    kind: { tool: "Tool", assistant: "Assistant", user: "User" },
++  },
+   review: {
+     feedback: {
+       send: "Envoyer les commentaires ({{count}})",
+@@ -2968,6 +2987,10 @@ export const fr: TranslationResources = {
+     },
+     general: {
+       title: "Général",
++      autoRotate: {
++        label: "Rotation automatique",
++        description: "Attend 500 ms après l'inclinaison de l'appareil avant de pivoter, pour qu'une inclinaison brève ne retourne pas l'écran",
++      },
+       sending: "Envoi",
+       setup: {
+         label: "Configuration",
+diff --git a/packages/app/src/i18n/resources/ja.ts b/packages/app/src/i18n/resources/ja.ts
+index 421c3a9..3f49824 100644
+--- a/packages/app/src/i18n/resources/ja.ts
++++ b/packages/app/src/i18n/resources/ja.ts
+@@ -2606,6 +2606,25 @@ export const ja: TranslationResources = {
+     sessionCost: "セッションコスト: {{cost}}",
+     accessibility: "コンテキストウィンドウ{{percentage}}%使用",
+   },
++  dshTrajectory: {
++    mode: { duration: "Duration", turns: "Turns", calls: "Calls" },
++    summary: {
++      turnsSteps: "{{turns}} turns {{steps}} steps",
++      rate: "{{rate}} tok/s",
++      tokens: "{{tokens}} tok",
++      cacheHit: "Cache hit {{percent}}%",
++      context: "Context {{percent}}%",
++    },
++    title: "Trajectory",
++    open: "Open trajectory",
++    search: "Search tools, arguments or results",
++    empty: "This session has no trajectory yet",
++    truncated: "Showing the most recent rows only",
++    turn: "Turn",
++    failed: "failed",
++    filter: { all: "All", tool: "Tools", assistant: "Assistant" },
++    kind: { tool: "Tool", assistant: "Assistant", user: "User" },
++  },
+   review: {
+     feedback: {
+       send: "フィードバックを送信 ({{count}})",
+@@ -2934,6 +2953,10 @@ export const ja: TranslationResources = {
+     },
+     general: {
+       title: "一般",
++      autoRotate: {
++        label: "自動回転",
++        description: "端末を傾けてから 500 ミリ秒後に回転するため、少し傾けただけで画面が反転しません",
++      },
+       sending: "送信",
+       setup: {
+         label: "セットアップ",
+diff --git a/packages/app/src/i18n/resources/ko.ts b/packages/app/src/i18n/resources/ko.ts
+index 8e1d318..0ae8cbd 100644
+--- a/packages/app/src/i18n/resources/ko.ts
++++ b/packages/app/src/i18n/resources/ko.ts
+@@ -2611,6 +2611,25 @@ export const ko: TranslationResources = {
+     sessionCost: "세션 비용 {{cost}}",
+     accessibility: "컨텍스트 윈도우 {{percentage}}% 사용됨",
+   },
++  dshTrajectory: {
++    mode: { duration: "Duration", turns: "Turns", calls: "Calls" },
++    summary: {
++      turnsSteps: "{{turns}} turns {{steps}} steps",
++      rate: "{{rate}} tok/s",
++      tokens: "{{tokens}} tok",
++      cacheHit: "Cache hit {{percent}}%",
++      context: "Context {{percent}}%",
++    },
++    title: "Trajectory",
++    open: "Open trajectory",
++    search: "Search tools, arguments or results",
++    empty: "This session has no trajectory yet",
++    truncated: "Showing the most recent rows only",
++    turn: "Turn",
++    failed: "failed",
++    filter: { all: "All", tool: "Tools", assistant: "Assistant" },
++    kind: { tool: "Tool", assistant: "Assistant", user: "User" },
++  },
+   review: {
+     feedback: {
+       send: "피드백 보내기 ({{count}})",
+@@ -2984,6 +3003,10 @@ export const ko: TranslationResources = {
+     },
+     general: {
+       title: "일반",
++      autoRotate: {
++        label: "자동 회전",
++        description: "기기를 기울인 뒤 500ms 후에 회전하므로 잠깐 기울여도 화면이 뒤집히지 않습니다",
++      },
+       sending: "전송",
+       setup: {
+         label: "설정",
+diff --git a/packages/app/src/i18n/resources/pt-BR.ts b/packages/app/src/i18n/resources/pt-BR.ts
+index a731176..c5b1e89 100644
+--- a/packages/app/src/i18n/resources/pt-BR.ts
++++ b/packages/app/src/i18n/resources/pt-BR.ts
+@@ -2622,6 +2622,25 @@ export const ptBR: TranslationResources = {
+     sessionCost: "Custo da sessão {{cost}}",
+     accessibility: "Janela de contexto {{percentage}}% usada",
+   },
++  dshTrajectory: {
++    mode: { duration: "Duration", turns: "Turns", calls: "Calls" },
++    summary: {
++      turnsSteps: "{{turns}} turns {{steps}} steps",
++      rate: "{{rate}} tok/s",
++      tokens: "{{tokens}} tok",
++      cacheHit: "Cache hit {{percent}}%",
++      context: "Context {{percent}}%",
++    },
++    title: "Trajectory",
++    open: "Open trajectory",
++    search: "Search tools, arguments or results",
++    empty: "This session has no trajectory yet",
++    truncated: "Showing the most recent rows only",
++    turn: "Turn",
++    failed: "failed",
++    filter: { all: "All", tool: "Tools", assistant: "Assistant" },
++    kind: { tool: "Tool", assistant: "Assistant", user: "User" },
++  },
+   review: {
+     feedback: {
+       send: "Enviar comentários ({{count}})",
+@@ -2951,6 +2970,10 @@ export const ptBR: TranslationResources = {
+     },
+     general: {
+       title: "Geral",
++      autoRotate: {
++        label: "Girar automaticamente",
++        description: "Espera 500 ms após inclinar o dispositivo antes de girar, para que uma inclinação breve não vire a tela",
++      },
+       sending: "Envio",
+       setup: {
+         label: "Configuração",
+diff --git a/packages/app/src/i18n/resources/ru.ts b/packages/app/src/i18n/resources/ru.ts
+index 23ac5b9..04017ff 100644
+--- a/packages/app/src/i18n/resources/ru.ts
++++ b/packages/app/src/i18n/resources/ru.ts
+@@ -2629,6 +2629,25 @@ export const ru: TranslationResources = {
+     sessionCost: "Стоимость сессии: {{cost}}",
+     accessibility: "Использовано {{percentage}}% контекстного окна",
+   },
++  dshTrajectory: {
++    mode: { duration: "Duration", turns: "Turns", calls: "Calls" },
++    summary: {
++      turnsSteps: "{{turns}} turns {{steps}} steps",
++      rate: "{{rate}} tok/s",
++      tokens: "{{tokens}} tok",
++      cacheHit: "Cache hit {{percent}}%",
++      context: "Context {{percent}}%",
++    },
++    title: "Trajectory",
++    open: "Open trajectory",
++    search: "Search tools, arguments or results",
++    empty: "This session has no trajectory yet",
++    truncated: "Showing the most recent rows only",
++    turn: "Turn",
++    failed: "failed",
++    filter: { all: "All", tool: "Tools", assistant: "Assistant" },
++    kind: { tool: "Tool", assistant: "Assistant", user: "User" },
++  },
+   review: {
+     feedback: {
+       send: "Отправить отзыв ({{count}})",
+@@ -2960,6 +2979,10 @@ export const ru: TranslationResources = {
+     },
+     general: {
+       title: "Основные",
++      autoRotate: {
++        label: "Автоповорот",
++        description: "Поворот выполняется через 500 мс после наклона устройства, чтобы короткий наклон не переворачивал экран",
++      },
+       sending: "Отправка",
+       setup: {
+         label: "Настройка",
+diff --git a/packages/app/src/i18n/resources/zh-CN.ts b/packages/app/src/i18n/resources/zh-CN.ts
+index 13e34d7..e526c4a 100644
+--- a/packages/app/src/i18n/resources/zh-CN.ts
++++ b/packages/app/src/i18n/resources/zh-CN.ts
+@@ -2553,6 +2553,25 @@ export const zhCN: TranslationResources = {
+     sessionCost: "会话费用 {{cost}}",
+     accessibility: "上下文窗口已使用 {{percentage}}%",
+   },
++  dshTrajectory: {
++    mode: { duration: "时长", turns: "轮次", calls: "调用" },
++    summary: {
++      turnsSteps: "{{turns}} 轮 {{steps}} 步",
++      rate: "{{rate}} tok/s",
++      tokens: "{{tokens}} tok",
++      cacheHit: "缓存命中 {{percent}}%",
++      context: "上下文 {{percent}}%",
++    },
++    title: "轨迹",
++    open: "打开轨迹",
++    search: "搜索工具、参数或结果",
++    empty: "这个会话还没有轨迹记录",
++    truncated: "只显示最近的部分记录",
++    turn: "轮次",
++    failed: "失败",
++    filter: { all: "全部", tool: "工具", assistant: "助手" },
++    kind: { tool: "工具", assistant: "助手", user: "用户" },
++  },
+   review: {
+     feedback: {
+       send: "发送反馈 ({{count}})",
+@@ -2877,6 +2896,10 @@ export const zhCN: TranslationResources = {
+     },
+     general: {
+       title: "通用",
++      autoRotate: {
++        label: "自动旋转",
++        description: "设备倾斜后保持 500 毫秒才旋转，轻微倾斜不会翻转屏幕",
++      },
+       sending: "发送",
+       setup: {
+         label: "设置",
+diff --git a/packages/app/src/panels/agent-tracks.tsx b/packages/app/src/panels/agent-tracks.tsx
+index a091792..f766935 100644
+--- a/packages/app/src/panels/agent-tracks.tsx
++++ b/packages/app/src/panels/agent-tracks.tsx
+@@ -1,8 +1,6 @@
+ import type { AgentAddress } from "@getpaseo/protocol/addresses";
+-import { isAgentBusy, isAgentTurnRunning } from "@getpaseo/protocol/agent-state-bucket";
+-import { memo, useCallback, useMemo, useRef, type ReactElement } from "react";
++import { memo, useCallback, useRef, type ReactElement } from "react";
+ import type { View } from "react-native";
+-import { BackgroundWorkTrack, createHostBackgroundWorkModel } from "@/background-work";
+ import { WorkspaceDiffStatPill } from "@/composer/diff-stat-pill";
+ import { AgentTaskList } from "@/composer/task-list";
+ import { ComposerTrackBar } from "@/composer/tracks";
+@@ -11,7 +9,7 @@ import { usePaneContext } from "@/panels/pane-context";
+ import { useSettings } from "@/hooks/use-settings";
+ import { PluginComposerPillItems, PluginComposerPills } from "@/plugins";
+ import { AgentHeartbeatsTrack } from "@/schedules/agent-heartbeats-track";
+-import { selectAgentTurnPresentation, useSessionStore } from "@/stores/session-store";
++import { useSessionStore } from "@/stores/session-store";
+ import {
+   useArchiveFinishedSubagents,
+   useArchiveSubagent,
+@@ -56,25 +54,6 @@ export const AgentTracks = memo(function AgentTracks({
+     rows: subagentRows,
+   });
+   const { tabId } = usePaneContext();
+-  const backgroundWorkSummary = useSessionStore((state) => {
+-    const session = state.sessions[serverId];
+-    const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
+-    return agent?.backgroundWork;
+-  });
+-  // The same turn state the tab reads, so a follow-up being sent turns both marks to running.
+-  const backgroundWorkBucket = useSessionStore((state) => {
+-    const session = state.sessions[serverId];
+-    const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
+-    const turnRunning =
+-      selectAgentTurnPresentation(session, agentId).isActive ||
+-      isAgentTurnRunning({ status: agent?.status });
+-    if (turnRunning) return "running";
+-    return agent && isAgentBusy(agent) ? "waiting" : null;
+-  });
+-  const backgroundModel = useMemo(
+-    () => createHostBackgroundWorkModel(serverId, agentId),
+-    [serverId, agentId],
+-  );
+   const isCompact = useIsCompactFormFactor();
+   const openInSidePane = useSettings((settings) => settings.openInSidePane);
+   const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
+@@ -140,11 +119,6 @@ export const AgentTracks = memo(function AgentTracks({
+ 
+   return (
+     <ComposerTrackBar trackViewportRef={trackViewportRef}>
+-      <BackgroundWorkTrack
+-        model={backgroundModel}
+-        summary={backgroundWorkSummary}
+-        bucket={backgroundWorkBucket}
+-      />
+       <AgentHeartbeatsTrack serverId={serverId} agentId={agentId} />
+       {parentAgentId ? <ParentAgentPill serverId={serverId} parentAgentId={parentAgentId} /> : null}
+       <AgentTaskList tasks={tasks} />
+diff --git a/packages/app/src/screens/settings-screen.tsx b/packages/app/src/screens/settings-screen.tsx
+index ee372f2..a80ccc5 100644
+--- a/packages/app/src/screens/settings-screen.tsx
++++ b/packages/app/src/screens/settings-screen.tsx
+@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+ import type { ComponentType, ReactNode } from "react";
+ import {
+   Alert,
++  Platform,
+   Pressable,
+   ScrollView,
+   View,
+@@ -39,6 +40,7 @@ import PanelLeft from "lucide-react-native/icons/panel-left";
+ import MessageSquare from "lucide-react-native/icons/message-square";
+ import Layers from "lucide-react-native/icons/layers";
+ import Laptop from "lucide-react-native/icons/laptop";
++import { syncRotationDelay } from "@/android/rotation-delay";
+ import { DropdownTrigger } from "@/components/ui/dropdown-trigger";
+ import { ComboboxTrigger, type ComboboxTriggerState } from "@/components/ui/combobox-trigger";
+ import { SidebarHeaderRow } from "@/components/sidebar/sidebar-header-row";
+@@ -366,6 +368,7 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
+             </DropdownMenuContent>
+           </DropdownMenu>
+         </SettingsRow>
++        {Platform.OS === "android" ? <AutoRotateRow /> : null}
+         {isNative ? null : <ShowSetupAgainRow />}
+         <PluginExecutionBypassRow />
+         {getExternalProtocolApprovalsHandle() ? <ExternalAppLinksRow /> : null}
+@@ -374,6 +377,27 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
+   );
+ }
+ 
++function AutoRotateRow() {
++  const { t } = useTranslation();
++  const { settings, updateSettings } = useSettings();
++  const handleValueChange = useCallback(
++    (autoRotate: boolean) => {
++      void updateSettings({ autoRotate });
++      void syncRotationDelay(autoRotate);
++    },
++    [updateSettings],
++  );
++  return (
++    <SettingsSwitch
++      label={t("settings.general.autoRotate.label")}
++      hint={t("settings.general.autoRotate.description")}
++      value={settings.autoRotate}
++      onValueChange={handleValueChange}
++      testID="settings-auto-rotate"
++    />
++  );
++}
++
+ function ShowSetupAgainRow() {
+   const { t } = useTranslation();
+   const openOnboarding = useOpenOnboarding();
+diff --git a/packages/app/src/stores/session-store.ts b/packages/app/src/stores/session-store.ts
+index 7fc878f..809af22 100644
+--- a/packages/app/src/stores/session-store.ts
++++ b/packages/app/src/stores/session-store.ts
+@@ -40,6 +40,8 @@ import type {
+ import type {
+   ActiveTurnBehavior,
+   AgentBackgroundWorkSummary,
++  AgentGoalPayload,
++  AgentBackgroundTasksPayload,
+   ServerInfoStatusPayload,
+   ProjectPlacementPayload,
+   ServerCapabilities,
+@@ -100,6 +102,8 @@ export interface Agent {
+   lastUsage?: AgentUsage;
+   /** What the provider reports about the session, as label and value rows. */
+   sessionMetrics?: AgentMetric[];
++  goal?: AgentGoalPayload | null;
++  backgroundTasks?: AgentBackgroundTasksPayload | null;
+   lastError?: string | null;
+   title: string | null;
+   cwd: string;
+diff --git a/packages/app/src/utils/agent-directory-update-policy.test.ts b/packages/app/src/utils/agent-directory-update-policy.test.ts
+new file mode 100644
+index 0000000..9622ed9
+--- /dev/null
++++ b/packages/app/src/utils/agent-directory-update-policy.test.ts
+@@ -0,0 +1,34 @@
++import { describe, expect, it } from "vitest";
++import type { AgentBackgroundTasksPayload } from "@getpaseo/protocol/messages";
++import { acceptAgentDirectoryUpdate } from "./agent-directory-update-policy";
++
++interface AgentUpdateFixture {
++  updatedAt: Date;
++  backgroundTasks: AgentBackgroundTasksPayload | null;
++}
++
++describe("acceptAgentDirectoryUpdate", () => {
++  it("merges backgroundTasks even when delta timestamp looks stale", () => {
++    const current: AgentUpdateFixture = {
++      updatedAt: new Date("2026-10-03T12:00:00.000Z"),
++      backgroundTasks: null,
++    };
++    const incoming: AgentUpdateFixture = {
++      updatedAt: new Date("2026-10-03T12:00:00.000Z"),
++      backgroundTasks: {
++        count: 1,
++        tasks: [
++          {
++            id: "bash-1",
++            command: "sleep 60",
++            status: "running",
++            startedAt: 1791034549628,
++          },
++        ],
++      },
++    };
++
++    const merged = acceptAgentDirectoryUpdate(current, incoming);
++    expect(merged.backgroundTasks).toEqual(incoming.backgroundTasks);
++  });
++});
+diff --git a/packages/app/src/utils/agent-directory-update-policy.ts b/packages/app/src/utils/agent-directory-update-policy.ts
+index 60735a0..db3e9f9 100644
+--- a/packages/app/src/utils/agent-directory-update-policy.ts
++++ b/packages/app/src/utils/agent-directory-update-policy.ts
+@@ -1,10 +1,13 @@
+ import equal from "fast-deep-equal";
+ import type { AgentMetric, AgentUsage } from "@getpaseo/protocol/agent-types";
++import type { AgentGoalPayload, AgentBackgroundTasksPayload } from "@getpaseo/protocol/messages";
+ 
+ interface AgentUpdateValue {
+   updatedAt: Date | string;
+   lastUsage?: AgentUsage;
+   sessionMetrics?: AgentMetric[];
++  goal?: AgentGoalPayload | null;
++  backgroundTasks?: AgentBackgroundTasksPayload | null;
+ }
+ 
+ // The daemon reports these without bumping `updatedAt`, so a stale upsert can still carry the
+@@ -23,6 +26,15 @@ export function acceptAgentDirectoryUpdate<T extends AgentUpdateValue>(
+   const newer = FIELDS_UPDATED_IN_PLACE.filter(
+     (field) => incoming[field] !== undefined && !equal(incoming[field], current[field]),
+   );
+-  if (newer.length === 0) return current;
+-  return { ...current, ...Object.fromEntries(newer.map((field) => [field, incoming[field]])) };
++  let merged = newer.length === 0 ? current : { ...current, ...Object.fromEntries(newer.map((field) => [field, incoming[field]])) };
++  if (incoming.lastUsage !== undefined && !equal(incoming.lastUsage, merged.lastUsage)) {
++    merged = { ...merged, lastUsage: incoming.lastUsage };
++  }
++  if (incoming.goal !== undefined && !equal(incoming.goal, merged.goal)) {
++    merged = { ...merged, goal: incoming.goal };
++  }
++  if (incoming.backgroundTasks !== undefined && !equal(incoming.backgroundTasks, merged.backgroundTasks)) {
++    merged = { ...merged, backgroundTasks: incoming.backgroundTasks };
++  }
++  return merged;
+ }
+diff --git a/packages/app/src/utils/agent-snapshots.test.ts b/packages/app/src/utils/agent-snapshots.test.ts
+index 17f4fd8..181acb8 100644
+--- a/packages/app/src/utils/agent-snapshots.test.ts
++++ b/packages/app/src/utils/agent-snapshots.test.ts
+@@ -32,6 +32,8 @@ function createSnapshot(
+     pendingPermissions: input.pendingPermissions ?? [],
+     persistence: input.persistence ?? null,
+     title: input.title ?? null,
++    goal: input.goal,
++    backgroundTasks: input.backgroundTasks,
+     labels: (input.labels ?? {}) as AgentSnapshotPayload["labels"],
+     ...(input.controls ? { controls: input.controls } : {}),
+     ...(input.options ? { options: input.options } : {}),
+@@ -71,11 +73,23 @@ describe("normalizeAgentSnapshot", () => {
+     const snapshot = createSnapshot({
+       status: "running",
+       activeTurn: { turnId: "turn-1", startedAt: "2026-07-31T12:00:00.000Z" },
++      backgroundTasks: {
++        count: 1,
++        tasks: [
++          {
++            id: "bash-1",
++            command: "sleep 60",
++            status: "running",
++            startedAt: 1791034549628,
++          },
++        ],
++      },
+     });
+ 
+     expect(projectAgentSnapshot(normalizeAgentSnapshot(snapshot, "server-1"))).toMatchObject({
+       status: "running",
+       activeTurn: snapshot.activeTurn,
++      backgroundTasks: snapshot.backgroundTasks,
+     });
+   });
+ 
+diff --git a/packages/app/src/utils/agent-snapshots.ts b/packages/app/src/utils/agent-snapshots.ts
+index c06293c..b89c52d 100644
+--- a/packages/app/src/utils/agent-snapshots.ts
++++ b/packages/app/src/utils/agent-snapshots.ts
+@@ -90,6 +90,8 @@ export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
+     ...(agent.usageScopeKey ? { usageScopeKey: agent.usageScopeKey } : {}),
+     ...(agent.lastUsage ? { lastUsage: agent.lastUsage } : {}),
+     ...(agent.sessionMetrics ? { sessionMetrics: agent.sessionMetrics } : {}),
++    ...(agent.goal ? { goal: agent.goal } : {}),
++    ...(agent.backgroundTasks ? { backgroundTasks: agent.backgroundTasks } : {}),
+     ...(agent.lastError ? { lastError: agent.lastError } : {}),
+     title: agent.title,
+     labels: agent.labels,
+@@ -140,6 +142,8 @@ export function normalizeAgentSnapshot(snapshot: AgentSnapshotPayload, serverId:
+     usageScopeKey: snapshot.usageScopeKey,
+     lastUsage: snapshot.lastUsage,
+     sessionMetrics: snapshot.sessionMetrics,
++    goal: snapshot.goal ?? null,
++    backgroundTasks: snapshot.backgroundTasks ?? null,
+     lastError: snapshot.lastError ?? null,
+     title: snapshot.title ?? null,
+     cwd: snapshot.cwd,
+diff --git a/packages/client/src/daemon-client-core.ts b/packages/client/src/daemon-client-core.ts
+index 9c8ca4a..e0db762 100644
+--- a/packages/client/src/daemon-client-core.ts
++++ b/packages/client/src/daemon-client-core.ts
+@@ -1057,6 +1057,10 @@ export type ProviderSubagentListPayload = Extract<
+   SessionOutboundMessage,
+   { type: "agent.provider_subagents.list.response" }
+ >["payload"];
++export type DshTrajectoryPayload = Extract<
++  SessionOutboundMessage,
++  { type: "agent.dsh.trajectory.response" }
++>["payload"];
+ export type ProviderSubagentTimelinePayload = Extract<
+   SessionOutboundMessage,
+   { type: "agent.provider_subagents.timeline.get.response" }
+@@ -4838,6 +4842,34 @@ export class DaemonClientCore {
+     }
+   }
+ 
++  /** dsh's own trajectory table, read from the session transcript by the daemon. */
++  async getDshTrajectory(
++    agentId: string,
++    options: { requestId?: string; timeout?: number } = {},
++  ): Promise<DshTrajectoryPayload> {
++    const requestId = this.createRequestId(options.requestId);
++    const message = this.codec.parseInbound({
++      type: "agent.dsh.trajectory.request",
++      agentId,
++      requestId,
++    });
++    const payload = await this.sendRequest({
++      requestId,
++      message,
++      timeout: options.timeout,
++      options: { skipQueue: true },
++      select: (response) =>
++        response.type === "agent.dsh.trajectory.response" &&
++        response.payload.requestId === requestId
++          ? response.payload
++          : null,
++    });
++    if (payload.error) {
++      throw new Error(payload.error);
++    }
++    return payload;
++  }
++
+   async fetchProviderSubagentTimeline(
+     parentAgentId: string,
+     subagentId: string,
+diff --git a/packages/protocol/src/messages.ts b/packages/protocol/src/messages.ts
+index d3e7fed..4acf083 100644
+--- a/packages/protocol/src/messages.ts
++++ b/packages/protocol/src/messages.ts
+@@ -562,6 +562,8 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
+     // COMPAT(rewind): added in v0.1.X, drop when floor >= v0.1.X.
+     supportsRewindBoth: z.boolean().optional().default(false),
+     supportsActiveTurnSteering: z.boolean().optional(),
++    // COMPAT(steering): added in v0.10.2, drop when floor >= v0.10.2.
++    supportsSteering: z.boolean().optional(),
+   })
+   .catchall(z.boolean());
+ 
+@@ -1053,6 +1055,43 @@ export const AgentBackgroundWorkSummarySchema = z.object({
+ 
+ export type AgentBackgroundWorkSummary = z.infer<typeof AgentBackgroundWorkSummarySchema>;
+ 
++export const AgentGoalStatusSchema = z.enum(["active", "paused", "complete", "blocked", "cleared"]);
++
++export const AgentGoalPayloadSchema = z.object({
++  goalId: z.string(),
++  objective: z.string(),
++  completionCriterion: z.string().optional(),
++  status: AgentGoalStatusSchema,
++  turnsUsed: z.number(),
++  tokensUsed: z.number(),
++  inputTokens: z.number().optional(),
++  cachedInputTokens: z.number().optional(),
++  startedAt: z.number().optional(),
++  endedAt: z.number().nullable().optional(),
++  updatedAt: z.number(),
++  terminalReason: z.string().optional(),
++});
++
++export type AgentGoalPayload = z.infer<typeof AgentGoalPayloadSchema>;
++
++export const AgentBackgroundTaskPayloadSchema = z.object({
++  id: z.string(),
++  command: z.string().nullable().optional(),
++  description: z.string().nullable().optional(),
++  status: z.enum(["running", "completed", "failed", "canceled"]).optional(),
++  startedAt: z.number().nullable().optional(),
++  pid: z.number().optional(),
++});
++
++export type AgentBackgroundTaskPayload = z.infer<typeof AgentBackgroundTaskPayloadSchema>;
++
++export const AgentBackgroundTasksPayloadSchema = z.object({
++  count: z.number(),
++  tasks: z.array(AgentBackgroundTaskPayloadSchema),
++});
++
++export type AgentBackgroundTasksPayload = z.infer<typeof AgentBackgroundTasksPayloadSchema>;
++
+ export const AgentSnapshotPayloadSchema = z.object({
+   id: z.string(),
+   provider: AgentProviderSchema,
+@@ -1088,6 +1127,8 @@ export const AgentSnapshotPayloadSchema = z.object({
+   usageScopeKey: z.string().optional(),
+   lastUsage: AgentUsageSchema.optional(),
+   sessionMetrics: z.array(AgentMetricSchema).optional(),
++  goal: AgentGoalPayloadSchema.nullable().optional(),
++  backgroundTasks: AgentBackgroundTasksPayloadSchema.nullable().optional(),
+   lastError: z.string().optional(),
+   title: z.string().nullable(),
+   labels: z.record(z.string(), z.string()).default({}),
+@@ -2421,6 +2462,12 @@ export const AgentQueuePromoteRequestMessageSchema = z.object({
+   requestId: z.string(),
+ });
+ 
++export const DshTrajectoryRequestMessageSchema = z.object({
++  type: z.literal("agent.dsh.trajectory.request"),
++  agentId: z.string(),
++  requestId: z.string(),
++});
++
+ export const ProviderSubagentTimelineRequestMessageSchema = z.object({
+   type: z.literal("agent.provider_subagents.timeline.get.request"),
+   parentAgentId: z.string(),
+@@ -4062,6 +4109,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
+   FetchAgentTimelineRequestMessageSchema,
+   AgentTimelineSearchRequestMessageSchema,
+   AgentTimelineListPromptsRequestMessageSchema,
++  DshTrajectoryRequestMessageSchema,
+   ProviderSubagentListRequestMessageSchema,
+   AgentBackgroundWorkListRequestMessageSchema,
+   AgentBackgroundWorkStopRequestMessageSchema,
+@@ -5772,6 +5820,7 @@ export const AgentBackgroundWorkItemSchema = z.object({
+   description: z.string().nullable(),
+   command: z.string().optional(),
+   startedAt: z.string(),
++  countsAsRunning: z.boolean().optional(),
+   canStop: z.boolean().optional(),
+   stopToken: z.string().optional(),
+ });
+@@ -5838,6 +5887,49 @@ export const AgentQueuePromoteResponseMessageSchema = z.object({
+   }),
+ });
+ 
++export const DshTrajectoryTurnSchema = z.object({
++  turn: z.number().int(),
++  startedAt: z.number().nullable(),
++  endedAt: z.number().nullable(),
++  reason: z.string().nullable(),
++});
++
++export const DshTrajectoryRowSchema = z.object({
++  id: z.string(),
++  turn: z.number().int(),
++  step: z.number().int().nullable(),
++  kind: z.enum(["tool", "assistant", "user"]),
++  name: z.string().nullable(),
++  text: z.string(),
++  result: z.string().nullable(),
++  status: z.enum(["ok", "error"]).nullable(),
++  at: z.number().nullable(),
++});
++
++export const DshTrajectorySummarySchema = z.object({
++  turns: z.number().int(),
++  steps: z.number().int(),
++  toolCalls: z.number().int(),
++  assistantMessages: z.number().int(),
++  durationMs: z.number(),
++  inputTokens: z.number(),
++  cachedInputTokens: z.number(),
++  outputTokens: z.number(),
++});
++
++export const DshTrajectoryResponseMessageSchema = z.object({
++  type: z.literal("agent.dsh.trajectory.response"),
++  payload: z.object({
++    requestId: z.string(),
++    agentId: z.string(),
++    turns: z.array(DshTrajectoryTurnSchema),
++    rows: z.array(DshTrajectoryRowSchema),
++    truncated: z.boolean(),
++    summary: DshTrajectorySummarySchema,
++    error: z.string().nullable(),
++  }),
++});
++
+ export const ProviderSubagentTimelineResponseMessageSchema = z.object({
+   type: z.literal("agent.provider_subagents.timeline.get.response"),
+   payload: z.object({
+@@ -8514,6 +8606,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
+   AgentTimelineRewindMessageSchema,
+   AgentTimelineSearchResponseMessageSchema,
+   AgentTimelineListPromptsResponseMessageSchema,
++  DshTrajectoryResponseMessageSchema,
+   ProviderSubagentListResponseMessageSchema,
+   ProviderSubagentTimelineResponseMessageSchema,
+   ProviderSubagentUpdateMessageSchema,
+diff --git a/packages/protocol/src/provider-config.ts b/packages/protocol/src/provider-config.ts
+index 1a1519b..4f6ca08 100644
+--- a/packages/protocol/src/provider-config.ts
++++ b/packages/protocol/src/provider-config.ts
+@@ -53,6 +53,8 @@ export const ProviderOverrideSchema = z.object({
+   label: z.string().optional(),
+   description: z.string().optional(),
+   command: z.array(z.string().min(1)).min(1).optional(),
++  // Inline SVG markup or a path to an .svg file (`~` expands to the home directory).
++  icon: z.string().min(1).optional(),
+   env: z.record(z.string(), z.string()).optional(),
+   options: z.record(z.string(), z.unknown()).optional(),
+   // COMPAT(providerParams): added in v0.10.0, remove after 2027-03-30 once configs use options.
+@@ -66,7 +68,15 @@ export const ProviderOverrideSchema = z.object({
+   order: z.number().optional(),
+ });
+ 
+-const BUILTIN_PROVIDER_IDS = ["claude", "codex", "copilot", "opencode", "pi", "omp"] as const;
++const BUILTIN_PROVIDER_IDS = [
++  "claude",
++  "codex",
++  "copilot",
++  "opencode",
++  "pi",
++  "omp",
++  "antigravity",
++] as const;
+ const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9-]*$/;
+ 
+ export const ProviderOverridesSchema = z
+diff --git a/packages/protocol/src/provider-manifest.ts b/packages/protocol/src/provider-manifest.ts
+index 4f14c7c..90f47c1 100644
+--- a/packages/protocol/src/provider-manifest.ts
++++ b/packages/protocol/src/provider-manifest.ts
+@@ -189,6 +189,45 @@ export const OMP_MODES: AgentProviderModeDefinition[] = [
+   },
+ ];
+ 
++export const ANTIGRAVITY_MODES: AgentProviderModeDefinition[] = [
++  {
++    id: "plan",
++    label: "Plan",
++    description: "Read-only planning mode; asks permission before leaving plan mode",
++    icon: "ShieldEllipsis",
++    colorTier: "planning",
++  },
++  {
++    id: "default",
++    label: "Ask",
++    description: "Ask before running tool calls or edits",
++    icon: "Shield",
++    colorTier: "safe",
++  },
++  {
++    id: "accept-edits",
++    label: "Accept Edits",
++    description: "Automatically approve file edits while asking for shell commands",
++    icon: "ShieldPlus",
++    colorTier: "moderate",
++  },
++  {
++    id: "auto",
++    label: "Auto",
++    description: "Model decides when to auto-approve or ask permission",
++    icon: "ShieldCheck",
++    colorTier: "moderate",
++  },
++  {
++    id: "full-access",
++    label: "Full Access",
++    description: "Skip all permission prompts",
++    icon: "ShieldOff",
++    colorTier: "dangerous",
++    isUnattended: true,
++  },
++];
++
+ const MOCK_LOAD_TEST_MODES: AgentProviderModeDefinition[] = [
+   {
+     id: "load-test",
+@@ -287,6 +326,15 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
+     defaultModeId: "full",
+     modes: OMP_MODES,
+   },
++  {
++    id: "antigravity",
++    label: "Antigravity",
++    description:
++      "Google Antigravity CLI via Agent Client Protocol with planning, diffing, thinking levels, and session resume",
++    enabledByDefault: true,
++    defaultModeId: "default",
++    modes: ANTIGRAVITY_MODES,
++  },
+ ];
+ 
+ export const DEV_AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
+diff --git a/packages/protocol/src/tool-call-display.test.ts b/packages/protocol/src/tool-call-display.test.ts
+index dc2439f..3187737 100644
+--- a/packages/protocol/src/tool-call-display.test.ts
++++ b/packages/protocol/src/tool-call-display.test.ts
+@@ -175,6 +175,20 @@ describe("shared tool-call display mapping", () => {
+     expect(display.displayName).toBe("Speak");
+   });
+ 
++  it("keeps a PascalCase tool name spelled the way the agent sent it", () => {
++    const display = buildToolCallDisplayModel({
++      name: "AskUserQuestion",
++      status: "running",
++      error: null,
++      detail: { type: "plain_text", label: "Asking user questions", icon: "wrench" },
++    });
++
++    expect(display).toEqual({
++      displayName: "AskUserQuestion",
++      summary: "Asking user questions",
++    });
++  });
++
+   it("labels plan detail rows as Plan", () => {
+     const display = buildToolCallDisplayModel({
+       name: "plan",
+diff --git a/packages/protocol/src/tool-call-display.ts b/packages/protocol/src/tool-call-display.ts
+index 56e5c3d..01e9e1d 100644
+--- a/packages/protocol/src/tool-call-display.ts
++++ b/packages/protocol/src/tool-call-display.ts
+@@ -40,6 +40,12 @@ function humanizeToolName(name: string): string {
+   if (/[:./]/.test(trimmed) || trimmed.includes("__")) {
+     return trimmed;
+   }
++  // PascalCase and camelCase names are already spelled the way people read
++  // them; the lowercase pass below would turn "AskUserQuestion" into
++  // "Askuserquestion".
++  if (/[A-Z]/.test(trimmed.slice(1))) {
++    return trimmed;
++  }
+ 
+   return trimmed
+     .replace(/[._-]+/g, " ")
