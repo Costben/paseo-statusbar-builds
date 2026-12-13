@@ -29016,10 +29016,10 @@ index 0000000..4ca5b87
 +}
 diff --git a/packages/server/src/server/agent/providers/kimi/session-log.test.ts b/packages/server/src/server/agent/providers/kimi/session-log.test.ts
 new file mode 100644
-index 0000000..5257a17
+index 0000000..5fe44da
 --- /dev/null
 +++ b/packages/server/src/server/agent/providers/kimi/session-log.test.ts
-@@ -0,0 +1,2181 @@
+@@ -0,0 +1,2266 @@
 +import {
 +  appendFileSync,
 +  mkdirSync,
@@ -30921,6 +30921,91 @@ index 0000000..5257a17
 +    }
 +  });
 +
++  test("tracks Kimi 2.10+ wire.jsonl task.started and task.terminated for quiet daemons and blocking shells", async () => {
++    const { home, file } = createSessionHome(SESSION_ID);
++    const workSnapshots: Array<Array<{ id: string; kind: string; countsAsRunning?: boolean }>> = [];
++    const blockingSnapshots: Array<{ count: number; ids: string[] }> = [];
++    const log = createLog(home, {
++      onBackgroundTasks: (tasks) => {
++        blockingSnapshots.push({ count: tasks.count, ids: tasks.tasks.map((t) => t.id) });
++      },
++      onBackgroundWork: (items) => {
++        workSnapshots.push(
++          items.map(({ id, kind, countsAsRunning }) => ({ id, kind, countsAsRunning })),
++        );
++      },
++    });
++    log.start();
++    try {
++      appendFileSync(
++        file,
++        `${JSON.stringify({
++          type: "task.started",
++          agentId: "main",
++          info: {
++            taskId: "bash-http",
++            description: "Test HTTP server",
++            status: "running",
++            detached: true,
++            startedAt: 1000,
++            endedAt: null,
++            kind: "process",
++            command: "python3 -m http.server 18182 --bind 127.0.0.1",
++          },
++          time: 1001,
++        })}\n${JSON.stringify({
++          type: "task.started",
++          agentId: "main",
++          info: {
++            taskId: "bash-build",
++            description: "Gradle build",
++            status: "running",
++            detached: true,
++            startedAt: 1002,
++            endedAt: null,
++            timeoutMs: 600000,
++            kind: "process",
++            command: "./gradlew assembleDebug",
++          },
++          time: 1003,
++        })}\n`,
++      );
++      await waitFor(() => (workSnapshots.at(-1)?.length ?? 0) === 2);
++      expect(workSnapshots.at(-1)).toEqual([
++        { id: "bash-http", kind: "monitor", countsAsRunning: false },
++        { id: "bash-build", kind: "shell", countsAsRunning: undefined },
++      ]);
++      expect(blockingSnapshots.at(-1)).toEqual({ count: 1, ids: ["bash-build"] });
++
++      appendFileSync(
++        file,
++        `${JSON.stringify({
++          type: "task.terminated",
++          agentId: "main",
++          info: {
++            taskId: "bash-build",
++            description: "Gradle build",
++            status: "completed",
++            detached: true,
++            startedAt: 1002,
++            endedAt: 2000,
++            timeoutMs: 600000,
++            kind: "process",
++            command: "./gradlew assembleDebug",
++          },
++          time: 2001,
++        })}\n`,
++      );
++      await waitFor(() => (workSnapshots.at(-1)?.length ?? 0) === 1);
++      expect(workSnapshots.at(-1)).toEqual([
++        { id: "bash-http", kind: "monitor", countsAsRunning: false },
++      ]);
++      expect(blockingSnapshots.at(-1)).toEqual({ count: 0, ids: [] });
++    } finally {
++      log.stop();
++    }
++  });
++
 +  test("publishes a background task and a foreground subagent as two rows", async () => {
 +    const { home, file } = createSessionHome(SESSION_ID);
 +    appendFileSync(
@@ -31203,10 +31288,10 @@ index 0000000..5257a17
 +}
 diff --git a/packages/server/src/server/agent/providers/kimi/session-log.ts b/packages/server/src/server/agent/providers/kimi/session-log.ts
 new file mode 100644
-index 0000000..954acbb
+index 0000000..74b8d4d
 --- /dev/null
 +++ b/packages/server/src/server/agent/providers/kimi/session-log.ts
-@@ -0,0 +1,2198 @@
+@@ -0,0 +1,2290 @@
 +import { closeSync, createReadStream, existsSync, openSync, readdirSync, readSync } from "node:fs";
 +import { readFile, readdir, stat } from "node:fs/promises";
 +import os from "node:os";
@@ -31393,6 +31478,12 @@ index 0000000..954acbb
 +  updatedAt: number;
 +}
 +
++/** A background shell/process task announced in `wire.jsonl` (`task.started` / `task.terminated`). */
++export interface KimiProcessTaskRecord {
++  task: AgentBackgroundTask;
++  isDaemon: boolean;
++}
++
 +/** Derived state of a session log after replaying a batch of lines. */
 +export interface KimiSessionLogState {
 +  goal: AgentGoal | null;
@@ -31410,6 +31501,7 @@ index 0000000..954acbb
 +  /** Subagents of the session, in spawn order. */
 +  subagents: KimiSubagentRecord[];
 +  backgroundTasks: KimiBackgroundTaskRecord[];
++  processTasks?: KimiProcessTaskRecord[];
 +  /** Count of turn starts seen, from either boundary record. */
 +  turnGeneration: number;
 +  /** Highest turn known to be over. Starts at -1 so no boundary is assumed before one is seen. */
@@ -31436,6 +31528,7 @@ index 0000000..954acbb
 +  goalCachedInputTokens: null,
 +  subagents: [],
 +  backgroundTasks: [],
++  processTasks: [],
 +  turnGeneration: 0,
 +  settledThroughTurn: -1,
 +  lastTurnId: -1,
@@ -31511,6 +31604,7 @@ index 0000000..954acbb
 +  acceptedPromptCount: number;
 +  readonly subagents: Map<string, KimiSubagentRecord>;
 +  readonly backgroundTasks: Map<string, KimiBackgroundTaskRecord>;
++  readonly processTasks: Map<string, KimiProcessTaskRecord>;
 +}
 +
 +function createKimiLogDraft(previous: KimiSessionLogState): KimiLogDraft {
@@ -31520,6 +31614,8 @@ index 0000000..954acbb
 +  }
 +  const backgroundTasks = new Map<string, KimiBackgroundTaskRecord>();
 +  for (const task of previous.backgroundTasks) backgroundTasks.set(task.id, task);
++  const processTasks = new Map<string, KimiProcessTaskRecord>();
++  for (const entry of previous.processTasks ?? []) processTasks.set(entry.task.id, entry);
 +  return {
 +    goal: previous.goal,
 +    contextWindowUsedTokens: previous.contextWindowUsedTokens,
@@ -31532,6 +31628,7 @@ index 0000000..954acbb
 +    acceptedPromptCount: previous.acceptedPromptCount,
 +    subagents,
 +    backgroundTasks,
++    processTasks,
 +  };
 +}
 +
@@ -31544,6 +31641,7 @@ index 0000000..954acbb
 +    goalCachedInputTokens: draft.goalCachedInputTokens,
 +    subagents: [...draft.subagents.values()],
 +    backgroundTasks: [...draft.backgroundTasks.values()],
++    processTasks: [...draft.processTasks.values()],
 +    turnGeneration: draft.turnGeneration,
 +    settledThroughTurn: draft.settledThroughTurn,
 +    lastTurnId: draft.lastTurnId,
@@ -31598,6 +31696,12 @@ index 0000000..954acbb
 +    case "subagent.cancelled":
 +      applySubagentTerminal(draft.subagents, entry, "canceled", draft.turnGeneration);
 +      updateBackgroundTask(draft.backgroundTasks, entry, "canceled");
++      break;
++    case "task.started":
++      applyWireProcessTaskStarted(draft.processTasks, entry);
++      break;
++    case "task.terminated":
++      applyWireProcessTaskTerminated(draft.processTasks, entry);
 +      break;
 +    case "turn.prompt":
 +      if (isInboundPrompt(entry)) {
@@ -32063,6 +32167,8 @@ index 0000000..954acbb
 +  private goalCachedInputTokens: number | null = null;
 +  private subagents: KimiSubagentRecord[] = [];
 +  private backgroundTasks: KimiBackgroundTaskRecord[] = [];
++  private processTasks: KimiProcessTaskRecord[] = [];
++  private dirRunningTasks: KimiProcessTaskRecord[] = [];
 +  private turnGeneration = 0;
 +  private settledThroughTurn = -1;
 +  private lastTurnId = -1;
@@ -32443,6 +32549,8 @@ index 0000000..954acbb
 +    this.goalCachedInputTokens = null;
 +    this.subagents = [];
 +    this.backgroundTasks = [];
++    this.processTasks = [];
++    this.dirRunningTasks = [];
 +    this.turnGeneration = 0;
 +    this.settledThroughTurn = -1;
 +    this.lastTurnId = -1;
@@ -32477,6 +32585,7 @@ index 0000000..954acbb
 +        goalCachedInputTokens: this.goalCachedInputTokens,
 +        subagents: this.subagents,
 +        backgroundTasks: this.backgroundTasks,
++        processTasks: this.processTasks,
 +        turnGeneration: this.turnGeneration,
 +        settledThroughTurn: this.settledThroughTurn,
 +        lastTurnId: this.lastTurnId,
@@ -32489,6 +32598,7 @@ index 0000000..954acbb
 +      this.goalCachedInputTokens = next.goalCachedInputTokens;
 +      this.subagents = next.subagents;
 +      this.backgroundTasks = next.backgroundTasks;
++      this.processTasks = next.processTasks ?? [];
 +      this.turnGeneration = next.turnGeneration;
 +      this.settledThroughTurn = next.settledThroughTurn;
 +      this.lastTurnId = next.lastTurnId;
@@ -32528,19 +32638,28 @@ index 0000000..954acbb
 +      return;
 +    }
 +    const now = Date.now();
-+    if (now - this.backgroundTaskScanAt < BACKGROUND_TASK_SCAN_INTERVAL_MS) {
-+      return;
-+    }
 +    const sessionDir = this.resolveSessionDir();
-+    if (sessionDir === null) {
++    if (sessionDir !== null && now - this.backgroundTaskScanAt >= BACKGROUND_TASK_SCAN_INTERVAL_MS) {
++      this.backgroundTaskScanAt = now;
++      this.dirRunningTasks = await readClassifiedRunningTasksFromSessionDir(sessionDir);
++    }
++    const mergedById = new Map<string, KimiProcessTaskRecord>();
++    for (const entry of this.processTasks) {
++      mergedById.set(entry.task.id, entry);
++    }
++    for (const entry of this.dirRunningTasks) {
++      if (!mergedById.has(entry.task.id)) {
++        mergedById.set(entry.task.id, entry);
++      }
++    }
++    const classified = [...mergedById.values()];
++    if (classified.length === 0 && sessionDir === null && this.backgroundTasksSignature === "" && this.backgroundWorkSignature === "") {
 +      return;
 +    }
-+    this.backgroundTaskScanAt = now;
-+    const classified = await readClassifiedRunningTasksFromSessionDir(sessionDir);
 +    if (this.onBackgroundTasks) {
 +      const blockingTasks = classified.filter((entry) => !entry.isDaemon).map((entry) => entry.task);
 +      const signature = JSON.stringify(blockingTasks.map((t) => [t.id, t.startedAt]));
-+      if (signature !== this.backgroundTasksSignature) {
++      if (signature !== this.backgroundTasksSignature && (blockingTasks.length > 0 || this.backgroundTasksSignature !== "")) {
 +        this.backgroundTasksSignature = signature;
 +        try {
 +          this.onBackgroundTasks({
@@ -33340,6 +33459,64 @@ index 0000000..954acbb
 +  return new Promise((resolve) => {
 +    setTimeout(resolve, ms);
 +  });
++}
++
++function applyWireProcessTaskStarted(
++  processTasks: Map<string, KimiProcessTaskRecord>,
++  entry: Record<string, unknown>,
++): void {
++  if (entry.agentId !== undefined && entry.agentId !== "main") {
++    return;
++  }
++  const info = asRecord(entry.info);
++  if (!info || readString(info.kind) !== "process" || info.detached === false) {
++    return;
++  }
++  const id = readString(info.taskId);
++  if (!id) {
++    return;
++  }
++  const status = readString(info.status) ?? "running";
++  if (status !== "running") {
++    processTasks.delete(id);
++    return;
++  }
++  const command = readString(info.command) ?? null;
++  const description = readString(info.description) ?? null;
++  const startedAt = readNumber(info.startedAt) ?? null;
++  const pid = readNumber(info.pid);
++  const timeoutMs = readNumber(info.timeoutMs);
++  const isDaemon = isKimiDaemonTaskRecord({
++    kind: "process",
++    timeoutMs,
++    command: command ?? undefined,
++  });
++  processTasks.set(id, {
++    task: {
++      id,
++      command,
++      description,
++      status: "running",
++      startedAt,
++      ...(pid !== undefined ? { pid } : {}),
++    },
++    isDaemon,
++  });
++}
++
++function applyWireProcessTaskTerminated(
++  processTasks: Map<string, KimiProcessTaskRecord>,
++  entry: Record<string, unknown>,
++): void {
++  if (entry.agentId !== undefined && entry.agentId !== "main") {
++    return;
++  }
++  const info = asRecord(entry.info);
++  const id = readString(info?.taskId);
++  if (!id) {
++    return;
++  }
++  processTasks.delete(id);
 +}
 +
 +interface KimiTaskFileRecord {
