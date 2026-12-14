@@ -135,8 +135,8 @@ if (platform !== "mac" && platform !== "win") {
 // below is the single description of what a build is supposed to contain.
 const PATCHES = [
   {
-    name: "v0.21.2-desktop-series",
-    file: "paseo-v0212-desktop-series.patch",
+    name: "v0.21.3-desktop-series",
+    file: "paseo-v0213-desktop-series.patch",
     platforms: ["mac", "win"],
     marker: {
       path: "packages/server/src/server/agent/providers/antigravity/native-bridge.ts",

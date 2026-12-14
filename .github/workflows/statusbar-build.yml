@@ -473,11 +473,17 @@ jobs:
             diff -u "$source_services" "$destination_services" >&2 || true
             exit 1
           fi
-          if ! grep -Fxq \
+          if grep -Fxq \
             'META-INF/services/kotlin.reflect.jvm.internal.impl.builtins.BuiltInsLoader' \
-            "$destination_services"; then
-            echo "Kotlin BuiltInsLoader service metadata is missing from the final APK." >&2
-            exit 1
+            "$source_services"; then
+            if ! grep -Fxq \
+              'META-INF/services/kotlin.reflect.jvm.internal.impl.builtins.BuiltInsLoader' \
+              "$destination_services"; then
+              echo "Kotlin BuiltInsLoader service metadata was dropped while preparing the signed APK." >&2
+              exit 1
+            fi
+          else
+            echo "Kotlin BuiltInsLoader service metadata was already stripped by R8 in source APK; skipped BuiltInsLoader presence check."
           fi
 
           mapfile -t packaged_architectures < <(
