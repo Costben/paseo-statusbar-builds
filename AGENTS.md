@@ -60,25 +60,30 @@ There is no local test suite; the workflows are the validator.
   rebuilding or publishing.
 - `-f force=true` rebuilds even when the Release already holds every artifact.
 
-## macOS first, Windows after
+## Upstream syncs build all three; new features test macOS first
 
-A round is macOS-only until the macOS package is published, installed and
-confirmed. Windows follows; it never leads, and it never holds the queue the
-Mac is waiting in.
+Split build policy by whether a change is a routine upstream tag refresh or new
+feature/plugin work:
 
-- Dispatch `desktop-macos-build.yml` and wait for its artifacts. Windows is not
-  dispatched by hand — it chains off macOS through `workflow_run`.
+- **Routine upstream tag refresh** (adapting existing patches to a new upstream
+  release): after `patch-verify.yml` passes, keep `desktop-windows-build.yml`
+  enabled and build all three platforms directly (macOS + chained Windows +
+  Android). Do not pause Windows for routine tag bumps.
+- **New plugins or new feature patches**: test macOS first until the macOS
+  package is published, installed and confirmed; Windows follows and never leads
+  or holds the queue the Mac is waiting in.
+  - Dispatch `desktop-macos-build.yml` and wait for its artifacts; Windows chains
+    off macOS through `workflow_run` (do not dispatch by hand while testing).
+  - While that feature round is being tested and installed, keep Windows off
+    with `gh workflow disable desktop-windows-build.yml`. A disabled workflow
+    answers neither `schedule` nor `workflow_run`. Re-enable it
+    (`gh workflow enable desktop-windows-build.yml`) once macOS is confirmed.
 - Both desktop workflows share `paseo-desktop-builds-v1` with
   `cancel-in-progress: false`, so whichever starts first runs to its end and the
   other waits. A `schedule`-triggered Windows run therefore holds a macOS
-  dispatch for the length of a full build. A macOS run that sits `pending` with
-  no jobs is queued behind exactly that: `gh run cancel <id>` the Windows run
-  instead of waiting it out — the missing Windows assets are re-dispatched by
-  `upstream-release-watch.yml` later, so nothing is lost.
-- While a round is being tested and installed, keep Windows off with
-  `gh workflow disable desktop-windows-build.yml`. A disabled workflow answers
-  neither `schedule` nor `workflow_run`. Re-enable it (`gh workflow enable
-  desktop-windows-build.yml`) once the macOS build is installed and confirmed.
+  dispatch for the length of a full build. If a macOS run sits `pending` with no
+  jobs behind a Windows run, `gh run cancel <id>` the Windows run instead of
+  waiting it out — missing Windows assets are re-dispatched later.
 
 ## Commits
 
