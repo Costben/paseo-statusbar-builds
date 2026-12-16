@@ -22,7 +22,7 @@ const autoRotatePatch = join(patchDir, "paseo-app-auto-rotate.patch");
 const processGuardSrc = join(here, "android-process-guard");
 const displayMetricsSrc = join(here, "android-display-metrics");
 const rotationDelaySrc = join(here, "android-rotation-delay");
-const combinedPatch = join(patchDir, "paseo-v0213-statusbar-series.patch");
+const combinedPatch = join(patchDir, "paseo-v0215-statusbar-series.patch");
 
 const sourceDir = process.argv[2] ?? ".";
 
@@ -419,11 +419,11 @@ assertDependency(sourceDir);
 if (!existsSync(combinedPatch)) fail(`missing combined patch: ${combinedPatch}`);
 try {
   execFileSync("git", ["apply", "--check", "--reverse", combinedPatch], { cwd: sourceDir, stdio: "ignore" });
-  console.log("[statusbar-patch] combined v0.21.3 series already applied");
+  console.log("[statusbar-patch] combined v0.21.5 series already applied");
 } catch {
   try {
     execFileSync("git", ["apply", combinedPatch], { cwd: sourceDir, stdio: ["ignore", "pipe", "pipe"] });
-    console.log("[statusbar-patch] applied combined v0.21.3 series");
+    console.log("[statusbar-patch] applied combined v0.21.5 series");
   } catch (error) {
     const stderr = error.stderr?.toString?.() ?? String(error);
     fail(`failed to apply ${combinedPatch}:\n${stderr.trim()}`);
