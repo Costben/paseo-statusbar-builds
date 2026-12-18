@@ -74,7 +74,7 @@ jobs:
                    end) as $pre
                 | "\($core)-\($pre)";
               [ .[]
-                | select(.draft == false)
+                | select(.draft == false and (.tag_name | test("nightly"; "i") | not) and ((.name // "") | test("nightly"; "i") | not))
                 | . + { _k: (.tag_name | try semver_key catch null) }
                 | select(._k != null)
               ]
