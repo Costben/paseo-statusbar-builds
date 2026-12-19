@@ -795,6 +795,11 @@ const MARKERS = [
     needle: "COMPAT(antigravityProvider)",
   },
   {
+    label: "Antigravity idle notice regex accepts agy 1.6.0+ response summary suffix",
+    path: "plugins/antigravity-provider/server/subagent-transcript.ts",
+    needle: "has gone idle(?:\\.(?:\\s+[\\s\\S]*)?)?$",
+  },
+  {
     label: "A Kimi turn named only by its prompt receipt is counted",
     path: "packages/server/src/server/agent/providers/kimi/session-log.ts",
     needle: "function noteTurnStart(",
