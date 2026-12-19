@@ -790,6 +790,11 @@ const MARKERS = [
     needle: "retryOnTransientAuth",
   },
   {
+    label: "Legacy Antigravity ACP persistence handles decode as plugin sessions",
+    path: "packages/server/src/server/agent/plugin-provider.ts",
+    needle: "COMPAT(antigravityProvider)",
+  },
+  {
     label: "A Kimi turn named only by its prompt receipt is counted",
     path: "packages/server/src/server/agent/providers/kimi/session-log.ts",
     needle: "function noteTurnStart(",

@@ -5681,6 +5681,32 @@ index 2165803..fd012ec 100644
          item.canStop === other.canStop &&
          item.stopToken === other.stopToken &&
          item.startedAt === other.startedAt
+diff --git a/packages/server/src/server/agent/plugin-provider.test.ts b/packages/server/src/server/agent/plugin-provider.test.ts
+index cfef480..bf894ab 100644
+--- a/packages/server/src/server/agent/plugin-provider.test.ts
++++ b/packages/server/src/server/agent/plugin-provider.test.ts
+@@ -3636,7 +3636,7 @@ test("plugin provider import keeps the stats the plugin reported with its histor
+   }
+ });
+ 
+-test.each(["goose", "hermes"])(
++test.each(["goose", "hermes", "antigravity"])(
+   "resumes a %s session saved by the generic ACP provider",
+   async (provider) => {
+     const logger = createTestLogger();
+diff --git a/packages/server/src/server/agent/plugin-provider.ts b/packages/server/src/server/agent/plugin-provider.ts
+index 475b70c..38d458f 100644
+--- a/packages/server/src/server/agent/plugin-provider.ts
++++ b/packages/server/src/server/agent/plugin-provider.ts
+@@ -2483,6 +2483,8 @@ const FORMER_ACP_PROVIDERS = new Set<string>([
+   "goose",
+   // COMPAT(hermesProvider): added in v0.17.4, remove after 2027-05-23 once legacy handles have migrated.
+   "hermes",
++  // COMPAT(antigravityProvider): legacy forked built-in antigravity ACP sessions saved raw UUID sessionIds before switching to the bundled plugin provider in v0.22.0.
++  "antigravity",
+ ]);
+ 
+ function decodePersistence(handle: AgentPersistenceHandle): ProviderPersistence {
 diff --git a/packages/server/src/server/agent/provider-icon.ts b/packages/server/src/server/agent/provider-icon.ts
 new file mode 100644
 index 0000000..1a298d5
