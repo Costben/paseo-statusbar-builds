@@ -1,5 +1,5 @@
 diff --git a/packages/app/.gitignore b/packages/app/.gitignore
-index 4bc21fd9b..da4038a72 100644
+index 4bc21fd..da4038a 100644
 --- a/packages/app/.gitignore
 +++ b/packages/app/.gitignore
 @@ -39,6 +39,7 @@ yarn-error.*
@@ -11,7 +11,7 @@ index 4bc21fd9b..da4038a72 100644
  app-example
  
 diff --git a/packages/app/app.config.js b/packages/app/app.config.js
-index ba63c2e06..262a5d78c 100644
+index ba63c2e..262a5d7 100644
 --- a/packages/app/app.config.js
 +++ b/packages/app/app.config.js
 @@ -1,6 +1,7 @@
@@ -58,7 +58,7 @@ index ba63c2e06..262a5d78c 100644
        withAndroidOptionalCamera,
 diff --git a/packages/app/plugins/android-process-guard/ProcessGuard.kt b/packages/app/plugins/android-process-guard/ProcessGuard.kt
 new file mode 100644
-index 000000000..8ff2fad1b
+index 0000000..8ff2fad
 --- /dev/null
 +++ b/packages/app/plugins/android-process-guard/ProcessGuard.kt
 @@ -0,0 +1,194 @@
@@ -258,7 +258,7 @@ index 000000000..8ff2fad1b
 +}
 diff --git a/packages/app/plugins/android-process-guard/ProcessGuardProvider.kt b/packages/app/plugins/android-process-guard/ProcessGuardProvider.kt
 new file mode 100644
-index 000000000..35d742bf5
+index 0000000..35d742b
 --- /dev/null
 +++ b/packages/app/plugins/android-process-guard/ProcessGuardProvider.kt
 @@ -0,0 +1,41 @@
@@ -305,7 +305,7 @@ index 000000000..35d742bf5
 +}
 diff --git a/packages/app/plugins/with-android-multidisplay-manifest.js b/packages/app/plugins/with-android-multidisplay-manifest.js
 new file mode 100644
-index 000000000..bcb0943dd
+index 0000000..bcb0943
 --- /dev/null
 +++ b/packages/app/plugins/with-android-multidisplay-manifest.js
 @@ -0,0 +1,24 @@
@@ -335,7 +335,7 @@ index 000000000..bcb0943dd
 +module.exports = withAndroidMultidisplayManifest;
 diff --git a/packages/app/plugins/with-android-process-guard.js b/packages/app/plugins/with-android-process-guard.js
 new file mode 100644
-index 000000000..b55b4a78b
+index 0000000..b55b4a7
 --- /dev/null
 +++ b/packages/app/plugins/with-android-process-guard.js
 @@ -0,0 +1,68 @@
@@ -409,7 +409,7 @@ index 000000000..b55b4a78b
 +module.exports = withAndroidProcessGuard;
 diff --git a/packages/app/plugins/with-android-rotation-delay.js b/packages/app/plugins/with-android-rotation-delay.js
 new file mode 100644
-index 000000000..b86ccbc51
+index 0000000..b86ccbc
 --- /dev/null
 +++ b/packages/app/plugins/with-android-rotation-delay.js
 @@ -0,0 +1,242 @@
@@ -656,7 +656,7 @@ index 000000000..b86ccbc51
 +module.exports = withAndroidRotationDelay;
 +module.exports.configureMainActivity = configureMainActivity;
 diff --git a/packages/app/src/agent-controls/labels.test.ts b/packages/app/src/agent-controls/labels.test.ts
-index 731046489..0cd5e6040 100644
+index 7310464..0cd5e60 100644
 --- a/packages/app/src/agent-controls/labels.test.ts
 +++ b/packages/app/src/agent-controls/labels.test.ts
 @@ -40,4 +40,16 @@ describe("formatThinkingOptionLabel", () => {
@@ -677,7 +677,7 @@ index 731046489..0cd5e6040 100644
 +  });
  });
 diff --git a/packages/app/src/agent-controls/labels.ts b/packages/app/src/agent-controls/labels.ts
-index 704298f78..dd1da9eeb 100644
+index 704298f..dd1da9e 100644
 --- a/packages/app/src/agent-controls/labels.ts
 +++ b/packages/app/src/agent-controls/labels.ts
 @@ -32,13 +32,21 @@ export function formatAgentModeLabel(mode: ControlLabelInput): string {
@@ -707,7 +707,7 @@ index 704298f78..dd1da9eeb 100644
  }
 diff --git a/packages/app/src/android/rotation-delay.ts b/packages/app/src/android/rotation-delay.ts
 new file mode 100644
-index 000000000..ed1765b7c
+index 0000000..ed1765b
 --- /dev/null
 +++ b/packages/app/src/android/rotation-delay.ts
 @@ -0,0 +1,32 @@
@@ -744,7 +744,7 @@ index 000000000..ed1765b7c
 +  }
 +}
 diff --git a/packages/app/src/app/_layout.tsx b/packages/app/src/app/_layout.tsx
-index 0fe76c9db..40a32cba5 100644
+index 0fe76c9..40a32cb 100644
 --- a/packages/app/src/app/_layout.tsx
 +++ b/packages/app/src/app/_layout.tsx
 @@ -39,6 +39,7 @@ import {
@@ -764,7 +764,7 @@ index 0fe76c9db..40a32cba5 100644
          <IconStrokeProvider>
            <AddHostProvider>
 diff --git a/packages/app/src/background-work/index.tsx b/packages/app/src/background-work/index.tsx
-index f3dcab61a..6817324d3 100644
+index f3dcab6..6817324 100644
 --- a/packages/app/src/background-work/index.tsx
 +++ b/packages/app/src/background-work/index.tsx
 @@ -2,13 +2,18 @@ import { useCallback, useSyncExternalStore } from "react";
@@ -912,7 +912,7 @@ index f3dcab61a..6817324d3 100644
  }
  
 diff --git a/packages/app/src/background-work/presentation.test.ts b/packages/app/src/background-work/presentation.test.ts
-index 20de13c05..931f7f8ff 100644
+index 20de13c..931f7f8 100644
 --- a/packages/app/src/background-work/presentation.test.ts
 +++ b/packages/app/src/background-work/presentation.test.ts
 @@ -1,5 +1,10 @@
@@ -991,7 +991,7 @@ index 20de13c05..931f7f8ff 100644
 +  });
  });
 diff --git a/packages/app/src/background-work/presentation.ts b/packages/app/src/background-work/presentation.ts
-index 9ee94e37e..789fff2ab 100644
+index 9ee94e3..789fff2 100644
 --- a/packages/app/src/background-work/presentation.ts
 +++ b/packages/app/src/background-work/presentation.ts
 @@ -1,4 +1,5 @@
@@ -1034,7 +1034,7 @@ index 9ee94e37e..789fff2ab 100644
    kind: string,
 diff --git a/packages/app/src/components/dsh-trajectory-sheet.tsx b/packages/app/src/components/dsh-trajectory-sheet.tsx
 new file mode 100644
-index 000000000..5faadf9c1
+index 0000000..5faadf9
 --- /dev/null
 +++ b/packages/app/src/components/dsh-trajectory-sheet.tsx
 @@ -0,0 +1,416 @@
@@ -1455,7 +1455,7 @@ index 000000000..5faadf9c1
 +  },
 +}));
 diff --git a/packages/app/src/components/markdown/renderer.test.ts b/packages/app/src/components/markdown/renderer.test.ts
-index 4c1363790..cb18c0cd5 100644
+index 4c13637..cb18c0c 100644
 --- a/packages/app/src/components/markdown/renderer.test.ts
 +++ b/packages/app/src/components/markdown/renderer.test.ts
 @@ -643,6 +643,44 @@ describe("bare URL sentence punctuation", () => {
@@ -1504,7 +1504,7 @@ index 4c1363790..cb18c0cd5 100644
    const source = "`src/app/[id].tsx` and `src/a+b.ts` and `README.md` and `/tmp/file.ts`";
    const withoutWorkspace = prepareMarkdownSource(source).linkRecognition.inlineCode;
 diff --git a/packages/app/src/components/markdown/source.ts b/packages/app/src/components/markdown/source.ts
-index 680edeb79..4fdb7dc56 100644
+index 680edeb..4fdb7dc 100644
 --- a/packages/app/src/components/markdown/source.ts
 +++ b/packages/app/src/components/markdown/source.ts
 @@ -80,6 +80,36 @@ const KOREAN_PARTICLE =
@@ -1592,7 +1592,7 @@ index 680edeb79..4fdb7dc56 100644
    visit(getTree());
    return {
 diff --git a/packages/app/src/components/question-form-card-core.test.ts b/packages/app/src/components/question-form-card-core.test.ts
-index f7a517163..96e8539b8 100644
+index f7a5171..96e8539 100644
 --- a/packages/app/src/components/question-form-card-core.test.ts
 +++ b/packages/app/src/components/question-form-card-core.test.ts
 @@ -34,7 +34,7 @@ describe("question form card core", () => {
@@ -1652,7 +1652,7 @@ index f7a517163..96e8539b8 100644
  
    test("keeps checked options and appends the other answer for multi-select", () => {
 diff --git a/packages/app/src/components/question-form-card-core.ts b/packages/app/src/components/question-form-card-core.ts
-index 15b5b252c..92d05f306 100644
+index 15b5b25..92d05f3 100644
 --- a/packages/app/src/components/question-form-card-core.ts
 +++ b/packages/app/src/components/question-form-card-core.ts
 @@ -64,8 +64,17 @@ export function parseQuestionFormQuestions(input: unknown): QuestionFormQuestion
@@ -1676,7 +1676,7 @@ index 15b5b252c..92d05f306 100644
  
  export function isQuestionAnswered(
 diff --git a/packages/app/src/components/question-form-card.browser.test.tsx b/packages/app/src/components/question-form-card.browser.test.tsx
-index 5195202c1..df0200d95 100644
+index 5195202..df0200d 100644
 --- a/packages/app/src/components/question-form-card.browser.test.tsx
 +++ b/packages/app/src/components/question-form-card.browser.test.tsx
 @@ -116,6 +116,14 @@ const singleSelectQuestion = {
@@ -1711,7 +1711,7 @@ index 5195202c1..df0200d95 100644
  
  describe("QuestionFormCard explicit navigation", () => {
 diff --git a/packages/app/src/components/sidebar/sidebar-workspace-row-content.tsx b/packages/app/src/components/sidebar/sidebar-workspace-row-content.tsx
-index 869cbf3b0..4665af6d4 100644
+index 869cbf3..4665af6 100644
 --- a/packages/app/src/components/sidebar/sidebar-workspace-row-content.tsx
 +++ b/packages/app/src/components/sidebar/sidebar-workspace-row-content.tsx
 @@ -32,7 +32,9 @@ import {
@@ -1790,7 +1790,7 @@ index 869cbf3b0..4665af6d4 100644
            <WorkspaceHeartbeatCount
 diff --git a/packages/app/src/components/sidebar/workspace-quiet-monitor-count.tsx b/packages/app/src/components/sidebar/workspace-quiet-monitor-count.tsx
 new file mode 100644
-index 000000000..4feb8da41
+index 0000000..4feb8da
 --- /dev/null
 +++ b/packages/app/src/components/sidebar/workspace-quiet-monitor-count.tsx
 @@ -0,0 +1,41 @@
@@ -1836,7 +1836,7 @@ index 000000000..4feb8da41
 +  );
 +});
 diff --git a/packages/app/src/composer/agent-controls/model-sheet.tsx b/packages/app/src/composer/agent-controls/model-sheet.tsx
-index c2ec97b44..957803be8 100644
+index c2ec97b..957803b 100644
 --- a/packages/app/src/composer/agent-controls/model-sheet.tsx
 +++ b/packages/app/src/composer/agent-controls/model-sheet.tsx
 @@ -419,7 +419,8 @@ const styles = StyleSheet.create((theme) => ({
@@ -1851,7 +1851,7 @@ index c2ec97b44..957803be8 100644
      fontWeight: theme.fontWeight.normal,
 diff --git a/packages/app/src/composer/background-task-pill.tsx b/packages/app/src/composer/background-task-pill.tsx
 new file mode 100644
-index 000000000..19dea3a10
+index 0000000..19dea3a
 --- /dev/null
 +++ b/packages/app/src/composer/background-task-pill.tsx
 @@ -0,0 +1,201 @@
@@ -2057,7 +2057,7 @@ index 000000000..19dea3a10
 +  );
 +}
 diff --git a/packages/app/src/composer/dock/index.native.tsx b/packages/app/src/composer/dock/index.native.tsx
-index 0936f794e..cf7513580 100644
+index 0936f79..cf75135 100644
 --- a/packages/app/src/composer/dock/index.native.tsx
 +++ b/packages/app/src/composer/dock/index.native.tsx
 @@ -7,7 +7,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
@@ -2159,7 +2159,7 @@ index 0936f794e..cf7513580 100644
          </KeyboardTranslateView>
        </View>
 diff --git a/packages/app/src/composer/dock/index.tsx b/packages/app/src/composer/dock/index.tsx
-index 1d0c4b617..613a7c819 100644
+index 1d0c4b6..613a7c8 100644
 --- a/packages/app/src/composer/dock/index.tsx
 +++ b/packages/app/src/composer/dock/index.tsx
 @@ -15,6 +15,12 @@ import { View } from "react-native";
@@ -2239,7 +2239,7 @@ index 1d0c4b617..613a7c819 100644
      <View style={fullscreen ? styles.fullscreenFill : [styles.inputCap, cap]}>{children}</View>
    );
 diff --git a/packages/app/src/composer/dock/internal/capacity.test.ts b/packages/app/src/composer/dock/internal/capacity.test.ts
-index a42a0df30..576a14a79 100644
+index a42a0df..576a14a 100644
 --- a/packages/app/src/composer/dock/internal/capacity.test.ts
 +++ b/packages/app/src/composer/dock/internal/capacity.test.ts
 @@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
@@ -2295,7 +2295,7 @@ index a42a0df30..576a14a79 100644
 +  });
 +});
 diff --git a/packages/app/src/composer/dock/internal/capacity.ts b/packages/app/src/composer/dock/internal/capacity.ts
-index a7b3dfd82..6ddd43cbd 100644
+index a7b3dfd..6ddd43c 100644
 --- a/packages/app/src/composer/dock/internal/capacity.ts
 +++ b/packages/app/src/composer/dock/internal/capacity.ts
 @@ -12,6 +12,8 @@ interface ComposerGeometry {
@@ -2346,7 +2346,7 @@ index a7b3dfd82..6ddd43cbd 100644
 +}
 diff --git a/packages/app/src/composer/dock/internal/chrome.test.ts b/packages/app/src/composer/dock/internal/chrome.test.ts
 new file mode 100644
-index 000000000..a0de3d897
+index 0000000..a0de3d8
 --- /dev/null
 +++ b/packages/app/src/composer/dock/internal/chrome.test.ts
 @@ -0,0 +1,31 @@
@@ -2383,7 +2383,7 @@ index 000000000..a0de3d897
 +});
 diff --git a/packages/app/src/composer/dock/internal/chrome.ts b/packages/app/src/composer/dock/internal/chrome.ts
 new file mode 100644
-index 000000000..5c2c66761
+index 0000000..5c2c667
 --- /dev/null
 +++ b/packages/app/src/composer/dock/internal/chrome.ts
 @@ -0,0 +1,42 @@
@@ -2430,7 +2430,7 @@ index 000000000..5c2c66761
 +  return total;
 +}
 diff --git a/packages/app/src/composer/draft/workspace-tab.tsx b/packages/app/src/composer/draft/workspace-tab.tsx
-index f03863c0a..70c8f5be5 100644
+index f03863c..70c8f5b 100644
 --- a/packages/app/src/composer/draft/workspace-tab.tsx
 +++ b/packages/app/src/composer/draft/workspace-tab.tsx
 @@ -10,6 +10,7 @@ import invariant from "tiny-invariant";
@@ -2478,7 +2478,7 @@ index f03863c0a..70c8f5be5 100644
              <ComposerImportPill onPress={importPillPress} />
 diff --git a/packages/app/src/composer/goal-pill.browser.test.tsx b/packages/app/src/composer/goal-pill.browser.test.tsx
 new file mode 100644
-index 000000000..1f04f6797
+index 0000000..1f04f67
 --- /dev/null
 +++ b/packages/app/src/composer/goal-pill.browser.test.tsx
 @@ -0,0 +1,168 @@
@@ -2652,7 +2652,7 @@ index 000000000..1f04f6797
 +});
 diff --git a/packages/app/src/composer/goal-pill.test.ts b/packages/app/src/composer/goal-pill.test.ts
 new file mode 100644
-index 000000000..2c20c7f26
+index 0000000..2c20c7f
 --- /dev/null
 +++ b/packages/app/src/composer/goal-pill.test.ts
 @@ -0,0 +1,137 @@
@@ -2795,7 +2795,7 @@ index 000000000..2c20c7f26
 +});
 diff --git a/packages/app/src/composer/goal-pill.tsx b/packages/app/src/composer/goal-pill.tsx
 new file mode 100644
-index 000000000..213410e7e
+index 0000000..213410e
 --- /dev/null
 +++ b/packages/app/src/composer/goal-pill.tsx
 @@ -0,0 +1,421 @@
@@ -3221,7 +3221,7 @@ index 000000000..213410e7e
 +  );
 +}
 diff --git a/packages/app/src/composer/index.tsx b/packages/app/src/composer/index.tsx
-index 86dce7a2c..b88f95c08 100644
+index 86dce7a..83aad2f 100644
 --- a/packages/app/src/composer/index.tsx
 +++ b/packages/app/src/composer/index.tsx
 @@ -85,6 +85,11 @@ import {
@@ -3236,7 +3236,7 @@ index 86dce7a2c..b88f95c08 100644
  import { useImageAttachmentPicker } from "@/hooks/use-image-attachment-picker";
  import {
    selectAgentSentMessages,
-@@ -304,6 +309,21 @@ function buildRealtimeVoiceButtonStyle(pressed: boolean, voiceButtonDisabled: bo
+@@ -304,6 +309,23 @@ function buildRealtimeVoiceButtonStyle(pressed: boolean, voiceButtonDisabled: bo
  
  const EMPTY_METRICS: AgentMetric[] = [];
  
@@ -3246,6 +3246,8 @@ index 86dce7a2c..b88f95c08 100644
 +  status: "ready",
 +  items: null,
 +};
++
++function noopCallback(): void {}
 +
 +const NOOP_BACKGROUND_WORK_MODEL: ReturnType<typeof createHostBackgroundWorkModel> = {
 +  getSnapshot: () => EMPTY_BACKGROUND_WORK_SNAPSHOT,
@@ -3258,7 +3260,7 @@ index 86dce7a2c..b88f95c08 100644
  const EMPTY_AGENT_STATE = {
    provider: null,
    status: null,
-@@ -312,6 +332,11 @@ const EMPTY_AGENT_STATE = {
+@@ -312,6 +334,11 @@ const EMPTY_AGENT_STATE = {
    totalCostUsd: null,
    sessionMetrics: EMPTY_METRICS,
    model: null,
@@ -3270,7 +3272,7 @@ index 86dce7a2c..b88f95c08 100644
  };
  
  function captureComposerTarget(serverId: string, agentId: string) {
-@@ -340,6 +365,11 @@ function buildAgentStateSelector(serverId: string, agentId: string) {
+@@ -340,6 +367,11 @@ function buildAgentStateSelector(serverId: string, agentId: string) {
        totalCostUsd: usage?.totalCostUsd ?? null,
        sessionMetrics: agent.sessionMetrics ?? EMPTY_METRICS,
        model: agent.model ?? null,
@@ -3282,7 +3284,7 @@ index 86dce7a2c..b88f95c08 100644
      };
    };
  }
-@@ -1385,10 +1415,10 @@ function ComposerContentImpl({
+@@ -1385,10 +1417,10 @@ function ComposerContentImpl({
          agentIdRef.current,
          text,
          submitAttachments,
@@ -3295,7 +3297,7 @@ index 86dce7a2c..b88f95c08 100644
    );
  
    useEffect(() => {
-@@ -1490,6 +1520,7 @@ function ComposerContentImpl({
+@@ -1490,6 +1522,7 @@ function ComposerContentImpl({
      appSettings.sendBehavior,
      hasPendingPermission,
      supportsQueue,
@@ -3303,7 +3305,7 @@ index 86dce7a2c..b88f95c08 100644
    );
    const hasAgent = agentState.status !== null;
  
-@@ -1932,6 +1963,64 @@ function ComposerContentImpl({
+@@ -1932,6 +1965,64 @@ function ComposerContentImpl({
      ],
    );
  
@@ -3368,7 +3370,7 @@ index 86dce7a2c..b88f95c08 100644
    const showsUsage = mode.showUsage;
    const beforeVoiceContent = useMemo(
      () =>
-@@ -1958,6 +2047,8 @@ function ComposerContentImpl({
+@@ -1958,6 +2049,8 @@ function ComposerContentImpl({
        agentState.totalCostUsd,
        agentState.sessionMetrics,
        controlSizing,
@@ -3377,7 +3379,7 @@ index 86dce7a2c..b88f95c08 100644
      ],
    );
  
-@@ -2321,6 +2412,7 @@ function ComposerContentImpl({
+@@ -2321,6 +2414,7 @@ function ComposerContentImpl({
          disabled={isSubmitLoading}
          leftContent={leftContent}
          beforeVoiceContent={beforeVoiceContent}
@@ -3385,7 +3387,7 @@ index 86dce7a2c..b88f95c08 100644
          voiceModeContent={voiceModeContent}
          activeActionContent={activeActionContent}
          voiceServerId={serverId}
-@@ -2511,6 +2603,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
+@@ -2511,6 +2605,12 @@ const styles = StyleSheet.create((theme: Theme) => ({
      alignItems: "center",
      gap: TOOLBAR_CONTROL_GAP,
    },
@@ -3399,7 +3401,7 @@ index 86dce7a2c..b88f95c08 100644
      ...toolbarSlot(),
      flexShrink: 0,
 diff --git a/packages/app/src/composer/input/input.tsx b/packages/app/src/composer/input/input.tsx
-index 165631066..2fd89f2c1 100644
+index 1656310..2fd89f2 100644
 --- a/packages/app/src/composer/input/input.tsx
 +++ b/packages/app/src/composer/input/input.tsx
 @@ -34,7 +34,7 @@ import {
@@ -3559,7 +3561,7 @@ index 165631066..2fd89f2c1 100644
    focusHintText: {
      position: "absolute",
 diff --git a/packages/app/src/composer/input/state.test.ts b/packages/app/src/composer/input/state.test.ts
-index 011e86c25..e78f3307e 100644
+index 011e86c..e78f330 100644
 --- a/packages/app/src/composer/input/state.test.ts
 +++ b/packages/app/src/composer/input/state.test.ts
 @@ -198,16 +198,23 @@ describe("dictation transcript behavior", () => {
@@ -3594,7 +3596,7 @@ index 011e86c25..e78f3307e 100644
  
    function actions() {
 diff --git a/packages/app/src/composer/input/state.ts b/packages/app/src/composer/input/state.ts
-index bac6ad7de..8fff29293 100644
+index bac6ad7..8fff292 100644
 --- a/packages/app/src/composer/input/state.ts
 +++ b/packages/app/src/composer/input/state.ts
 @@ -9,12 +9,17 @@ export function resolveActiveSendBehavior(
@@ -3618,7 +3620,7 @@ index bac6ad7de..8fff29293 100644
  interface ComposerSurfaceState {
 diff --git a/packages/app/src/composer/trajectory-pill.tsx b/packages/app/src/composer/trajectory-pill.tsx
 new file mode 100644
-index 000000000..8753fffe2
+index 0000000..8753fff
 --- /dev/null
 +++ b/packages/app/src/composer/trajectory-pill.tsx
 @@ -0,0 +1,68 @@
@@ -3691,7 +3693,7 @@ index 000000000..8753fffe2
 +  label: { color: theme.colors.foregroundMuted, fontSize: 12, lineHeight: 14 },
 +}));
 diff --git a/packages/app/src/hooks/use-settings/index.ts b/packages/app/src/hooks/use-settings/index.ts
-index 79b9adafe..7094d0931 100644
+index 79b9ada..7094d09 100644
 --- a/packages/app/src/hooks/use-settings/index.ts
 +++ b/packages/app/src/hooks/use-settings/index.ts
 @@ -1,6 +1,7 @@
@@ -3718,7 +3720,7 @@ index 79b9adafe..7094d0931 100644
      settings,
      isLoading: isPending,
 diff --git a/packages/app/src/hooks/use-settings/storage.ts b/packages/app/src/hooks/use-settings/storage.ts
-index 58a2cf9d3..960f9d3fa 100644
+index 58a2cf9..960f9d3 100644
 --- a/packages/app/src/hooks/use-settings/storage.ts
 +++ b/packages/app/src/hooks/use-settings/storage.ts
 @@ -124,6 +124,8 @@ export interface AppSettings {
@@ -3747,7 +3749,7 @@ index 58a2cf9d3..960f9d3fa 100644
      // COMPAT(toolCallDetailLevel): replaced by chatDisplay in v0.13, remove after 2027-04-24.
      toolCallDetailLevel: z
 diff --git a/packages/app/src/i18n/resources/ar.ts b/packages/app/src/i18n/resources/ar.ts
-index 6460169bf..e622ffab7 100644
+index 6460169..e622ffa 100644
 --- a/packages/app/src/i18n/resources/ar.ts
 +++ b/packages/app/src/i18n/resources/ar.ts
 @@ -2701,6 +2701,25 @@ export const ar: TranslationResources = {
@@ -3788,7 +3790,7 @@ index 6460169bf..e622ffab7 100644
        setup: {
          label: "الإعداد",
 diff --git a/packages/app/src/i18n/resources/en.ts b/packages/app/src/i18n/resources/en.ts
-index 3794c3d73..17d29c4cf 100644
+index 3794c3d..17d29c4 100644
 --- a/packages/app/src/i18n/resources/en.ts
 +++ b/packages/app/src/i18n/resources/en.ts
 @@ -2709,6 +2709,25 @@ export const en = {
@@ -3829,7 +3831,7 @@ index 3794c3d73..17d29c4cf 100644
        setup: {
          label: "Setup",
 diff --git a/packages/app/src/i18n/resources/es.ts b/packages/app/src/i18n/resources/es.ts
-index 6c1646c19..68f9085be 100644
+index 6c1646c..68f9085 100644
 --- a/packages/app/src/i18n/resources/es.ts
 +++ b/packages/app/src/i18n/resources/es.ts
 @@ -2738,6 +2738,25 @@ export const es: TranslationResources = {
@@ -3870,7 +3872,7 @@ index 6c1646c19..68f9085be 100644
        setup: {
          label: "Configuración",
 diff --git a/packages/app/src/i18n/resources/fr.ts b/packages/app/src/i18n/resources/fr.ts
-index 67aeee35e..2e2f1990e 100644
+index 67aeee3..2e2f199 100644
 --- a/packages/app/src/i18n/resources/fr.ts
 +++ b/packages/app/src/i18n/resources/fr.ts
 @@ -2754,6 +2754,25 @@ export const fr: TranslationResources = {
@@ -3911,7 +3913,7 @@ index 67aeee35e..2e2f1990e 100644
        setup: {
          label: "Configuration",
 diff --git a/packages/app/src/i18n/resources/ja.ts b/packages/app/src/i18n/resources/ja.ts
-index 074d043b7..14aa436ad 100644
+index 074d043..14aa436 100644
 --- a/packages/app/src/i18n/resources/ja.ts
 +++ b/packages/app/src/i18n/resources/ja.ts
 @@ -2705,6 +2705,25 @@ export const ja: TranslationResources = {
@@ -3952,7 +3954,7 @@ index 074d043b7..14aa436ad 100644
        setup: {
          label: "セットアップ",
 diff --git a/packages/app/src/i18n/resources/ko.ts b/packages/app/src/i18n/resources/ko.ts
-index 5d52f60bb..5d9ebb07b 100644
+index 5d52f60..5d9ebb0 100644
 --- a/packages/app/src/i18n/resources/ko.ts
 +++ b/packages/app/src/i18n/resources/ko.ts
 @@ -2708,6 +2708,25 @@ export const ko: TranslationResources = {
@@ -3993,7 +3995,7 @@ index 5d52f60bb..5d9ebb07b 100644
        setup: {
          label: "설정",
 diff --git a/packages/app/src/i18n/resources/pt-BR.ts b/packages/app/src/i18n/resources/pt-BR.ts
-index 528438a66..f1a67bf41 100644
+index 528438a..f1a67bf 100644
 --- a/packages/app/src/i18n/resources/pt-BR.ts
 +++ b/packages/app/src/i18n/resources/pt-BR.ts
 @@ -2720,6 +2720,25 @@ export const ptBR: TranslationResources = {
@@ -4034,7 +4036,7 @@ index 528438a66..f1a67bf41 100644
        setup: {
          label: "Configuração",
 diff --git a/packages/app/src/i18n/resources/ru.ts b/packages/app/src/i18n/resources/ru.ts
-index c3a356d59..ff55ca1a1 100644
+index c3a356d..ff55ca1 100644
 --- a/packages/app/src/i18n/resources/ru.ts
 +++ b/packages/app/src/i18n/resources/ru.ts
 @@ -2730,6 +2730,25 @@ export const ru: TranslationResources = {
@@ -4075,7 +4077,7 @@ index c3a356d59..ff55ca1a1 100644
        setup: {
          label: "Настройка",
 diff --git a/packages/app/src/i18n/resources/zh-CN.ts b/packages/app/src/i18n/resources/zh-CN.ts
-index e6cc5d0a2..659509588 100644
+index e6cc5d0..6595095 100644
 --- a/packages/app/src/i18n/resources/zh-CN.ts
 +++ b/packages/app/src/i18n/resources/zh-CN.ts
 @@ -2649,6 +2649,25 @@ export const zhCN: TranslationResources = {
@@ -4116,7 +4118,7 @@ index e6cc5d0a2..659509588 100644
        setup: {
          label: "设置",
 diff --git a/packages/app/src/panels/agent-tracks.tsx b/packages/app/src/panels/agent-tracks.tsx
-index 999bd7c81..6ab22e2ed 100644
+index 999bd7c..728fd16 100644
 --- a/packages/app/src/panels/agent-tracks.tsx
 +++ b/packages/app/src/panels/agent-tracks.tsx
 @@ -1,8 +1,6 @@
@@ -4138,7 +4140,7 @@ index 999bd7c81..6ab22e2ed 100644
  import {
    useArchiveFinishedSubagents,
    useArchiveProviderSubagent,
-@@ -54,25 +52,7 @@ export const AgentTracks = memo(function AgentTracks({
+@@ -54,25 +52,6 @@ export const AgentTracks = memo(function AgentTracks({
      parentAgentId: agentId,
      rows: subagentRows,
    });
@@ -4161,11 +4163,10 @@ index 999bd7c81..6ab22e2ed 100644
 -    () => createHostBackgroundWorkModel(serverId, agentId),
 -    [serverId, agentId],
 -  );
-+  const { tabId } = usePaneContext();
    const isCompact = useIsCompactFormFactor();
    const openInSidePane = useSettings((settings) => settings.openInSidePane);
    const canDetachSubagents = useSessionStore(
-@@ -135,11 +115,6 @@ export const AgentTracks = memo(function AgentTracks({
+@@ -135,11 +114,6 @@ export const AgentTracks = memo(function AgentTracks({
  
    return (
      <ComposerTrackBar trackViewportRef={trackViewportRef}>
@@ -4178,7 +4179,7 @@ index 999bd7c81..6ab22e2ed 100644
        {parentAgentId ? <ParentAgentPill serverId={serverId} parentAgentId={parentAgentId} /> : null}
        <AgentTaskList tasks={tasks} />
 diff --git a/packages/app/src/screens/settings-screen.tsx b/packages/app/src/screens/settings-screen.tsx
-index 61757be82..6feab8be5 100644
+index 61757be..6feab8b 100644
 --- a/packages/app/src/screens/settings-screen.tsx
 +++ b/packages/app/src/screens/settings-screen.tsx
 @@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -4234,7 +4235,7 @@ index 61757be82..6feab8be5 100644
    const { t } = useTranslation();
    const openOnboarding = useOpenOnboarding();
 diff --git a/packages/app/src/stores/session-store.ts b/packages/app/src/stores/session-store.ts
-index ff327dc20..4dde41cda 100644
+index ff327dc..4dde41c 100644
 --- a/packages/app/src/stores/session-store.ts
 +++ b/packages/app/src/stores/session-store.ts
 @@ -38,6 +38,8 @@ import type {
@@ -4257,7 +4258,7 @@ index ff327dc20..4dde41cda 100644
    cwd: string;
 diff --git a/packages/app/src/utils/agent-directory-update-policy.test.ts b/packages/app/src/utils/agent-directory-update-policy.test.ts
 new file mode 100644
-index 000000000..9622ed9e4
+index 0000000..9622ed9
 --- /dev/null
 +++ b/packages/app/src/utils/agent-directory-update-policy.test.ts
 @@ -0,0 +1,34 @@
@@ -4296,7 +4297,7 @@ index 000000000..9622ed9e4
 +  });
 +});
 diff --git a/packages/app/src/utils/agent-directory-update-policy.ts b/packages/app/src/utils/agent-directory-update-policy.ts
-index 60735a024..db3e9f97d 100644
+index 60735a0..db3e9f9 100644
 --- a/packages/app/src/utils/agent-directory-update-policy.ts
 +++ b/packages/app/src/utils/agent-directory-update-policy.ts
 @@ -1,10 +1,13 @@
@@ -4332,7 +4333,7 @@ index 60735a024..db3e9f97d 100644
 +  return merged;
  }
 diff --git a/packages/app/src/utils/agent-snapshots.test.ts b/packages/app/src/utils/agent-snapshots.test.ts
-index 17f4fd89a..181acb8d4 100644
+index 17f4fd8..181acb8 100644
 --- a/packages/app/src/utils/agent-snapshots.test.ts
 +++ b/packages/app/src/utils/agent-snapshots.test.ts
 @@ -32,6 +32,8 @@ function createSnapshot(
@@ -4369,7 +4370,7 @@ index 17f4fd89a..181acb8d4 100644
    });
  
 diff --git a/packages/app/src/utils/agent-snapshots.ts b/packages/app/src/utils/agent-snapshots.ts
-index c06293c01..b89c52d8c 100644
+index c06293c..b89c52d 100644
 --- a/packages/app/src/utils/agent-snapshots.ts
 +++ b/packages/app/src/utils/agent-snapshots.ts
 @@ -90,6 +90,8 @@ export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
@@ -4391,7 +4392,7 @@ index c06293c01..b89c52d8c 100644
      title: snapshot.title ?? null,
      cwd: snapshot.cwd,
 diff --git a/packages/client/src/daemon-client-core.ts b/packages/client/src/daemon-client-core.ts
-index 007cf753e..123f13256 100644
+index 007cf75..123f132 100644
 --- a/packages/client/src/daemon-client-core.ts
 +++ b/packages/client/src/daemon-client-core.ts
 @@ -1052,6 +1052,10 @@ export type ProviderSubagentsArchivePayload = Extract<
@@ -4441,7 +4442,7 @@ index 007cf753e..123f13256 100644
      parentAgentId: string,
      subagentId: string,
 diff --git a/packages/protocol/src/messages.ts b/packages/protocol/src/messages.ts
-index c75878860..0a5dba007 100644
+index c758788..0a5dba0 100644
 --- a/packages/protocol/src/messages.ts
 +++ b/packages/protocol/src/messages.ts
 @@ -584,6 +584,8 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
@@ -4594,7 +4595,7 @@ index c75878860..0a5dba007 100644
    ProviderSubagentsArchiveResponseMessageSchema,
    ProviderSubagentTimelineResponseMessageSchema,
 diff --git a/packages/protocol/src/provider-config.ts b/packages/protocol/src/provider-config.ts
-index 1a1519bbf..b1f363c9f 100644
+index 1a1519b..b1f363c 100644
 --- a/packages/protocol/src/provider-config.ts
 +++ b/packages/protocol/src/provider-config.ts
 @@ -53,6 +53,8 @@ export const ProviderOverrideSchema = z.object({
@@ -4607,7 +4608,7 @@ index 1a1519bbf..b1f363c9f 100644
    options: z.record(z.string(), z.unknown()).optional(),
    // COMPAT(providerParams): added in v0.10.0, remove after 2027-03-30 once configs use options.
 diff --git a/packages/protocol/src/tool-call-display.test.ts b/packages/protocol/src/tool-call-display.test.ts
-index dc2439f57..3187737db 100644
+index dc2439f..3187737 100644
 --- a/packages/protocol/src/tool-call-display.test.ts
 +++ b/packages/protocol/src/tool-call-display.test.ts
 @@ -175,6 +175,20 @@ describe("shared tool-call display mapping", () => {
@@ -4632,7 +4633,7 @@ index dc2439f57..3187737db 100644
      const display = buildToolCallDisplayModel({
        name: "plan",
 diff --git a/packages/protocol/src/tool-call-display.ts b/packages/protocol/src/tool-call-display.ts
-index 56e5c3d8d..01e9e1d90 100644
+index 56e5c3d..01e9e1d 100644
 --- a/packages/protocol/src/tool-call-display.ts
 +++ b/packages/protocol/src/tool-call-display.ts
 @@ -40,6 +40,12 @@ function humanizeToolName(name: string): string {
