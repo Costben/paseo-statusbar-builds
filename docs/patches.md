@@ -17,7 +17,7 @@ If upstream moves one of the injection anchors, the script **exits non-zero and 
 
 ## The desktop patch
 
-`scripts/apply-desktop-patch.mjs <sourceDir> <mac|win>` applies `patches/paseo-v0215-desktop-series.patch` — one series carrying everything the daemon needs to talk to Kimi Code directly, with no ACP proxy process in the path:
+`scripts/apply-desktop-patch.mjs <sourceDir> <mac|win>` applies `patches/paseo-v0220-desktop-series.patch` — one series carrying everything the daemon needs to talk to Kimi Code directly, with no ACP proxy process in the path (Antigravity now uses the official `plugins/antigravity-provider/` base with auto-refresh direct OAuth quota, compaction divider observer, and opt-in OAuth 401 continuation retry layered on top; deferred-turn `steer` is upstream):
 
 | Area | Change |
 |---|---|

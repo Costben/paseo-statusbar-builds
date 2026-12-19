@@ -135,12 +135,12 @@ if (platform !== "mac" && platform !== "win") {
 // below is the single description of what a build is supposed to contain.
 const PATCHES = [
   {
-    name: "v0.21.5-desktop-series",
-    file: "paseo-v0215-desktop-series.patch",
+    name: "v0.22.0-desktop-series",
+    file: "paseo-v0220-desktop-series.patch",
     platforms: ["mac", "win"],
     marker: {
-      path: "packages/server/src/server/agent/providers/antigravity/native-bridge.ts",
-      needle: "export function createAntigravityProviderHooks(",
+      path: "plugins/antigravity-provider/server/compaction.ts",
+      needle: "export function createAntigravityCompactionObserver(",
     },
   },
 ];
@@ -730,9 +730,24 @@ const MARKERS = [
     needle: "function resolveACPQuestionAnswers(",
   },
   {
-    label: "Antigravity built-in ACP provider registered",
-    path: "packages/server/src/server/agent/provider-registry.ts",
-    needle: "antigravity: (logger, runtimeSettings) =>",
+    label: "Official Antigravity provider plugin enabled",
+    path: "packages/server/src/server/plugins/builtin/index.ts",
+    needle: '"antigravity-provider",',
+  },
+  {
+    label: "Official Antigravity subagents observer present",
+    path: "plugins/antigravity-provider/server/subagents.ts",
+    needle: "export function createAntigravitySubagentObserver(",
+  },
+  {
+    label: "Official Antigravity update_steps todo mapping present",
+    path: "plugins/antigravity-provider/server/tool-calls.ts",
+    needle: "mapUpdateStepsTodo",
+  },
+  {
+    label: "Official deferred-turn prompt.steer enabled in ACP runner",
+    path: "packages/plugin/src/server/acp-internal/connection.ts",
+    needle: 'supportedCapabilities.push("prompt.steer")',
   },
   {
     label: "Antigravity elicitation/create maps to QuestionFormCard",
@@ -740,29 +755,39 @@ const MARKERS = [
     needle: "export function parseACPElicitationRequest(",
   },
   {
-    label: "Antigravity built-in usage source registered",
-    path: "packages/server/src/server/plugins/builtin/index.ts",
-    needle: '"antigravity-usage-source",',
-  },
-  {
     label: "Antigravity usage source reads antigravity-oauth-token file",
-    path: "plugins/antigravity-usage-source/server/usage.ts",
+    path: "plugins/antigravity-provider/server/usage.ts",
     needle: "antigravity-oauth-token",
   },
   {
     label: "Antigravity usage source compares file and keyring freshness",
-    path: "plugins/antigravity-usage-source/server/usage.ts",
+    path: "plugins/antigravity-provider/server/usage.ts",
     needle: "pickFresherCredentials",
   },
   {
-    label: "Antigravity native transcript bridge hooks wired",
-    path: "packages/server/src/server/agent/providers/antigravity-acp-agent.ts",
-    needle: "providerHooks: createAntigravityProviderHooks(),",
+    label: "Antigravity usage source uses automatic refresh",
+    path: "plugins/antigravity-provider/server/usage.ts",
+    needle: 'refresh: "automatic"',
   },
   {
-    label: "Antigravity compaction and background work bridge present",
-    path: "packages/server/src/server/agent/providers/antigravity/native-bridge.ts",
-    needle: "export function createAntigravityProviderHooks(",
+    label: "Antigravity compaction divider observer present",
+    path: "plugins/antigravity-provider/server/compaction.ts",
+    needle: "export function createAntigravityCompactionObserver(",
+  },
+  {
+    label: "Antigravity compaction observer composed in provider",
+    path: "plugins/antigravity-provider/server/provider.ts",
+    needle: "createAntigravityCompactionObserver(context)",
+  },
+  {
+    label: "Antigravity OAuth 401 auto-retry wired in provider",
+    path: "plugins/antigravity-provider/server/provider.ts",
+    needle: "retryOnTransientAuth:",
+  },
+  {
+    label: "ACP runner supports opt-in transient auth retry",
+    path: "packages/plugin/src/server/acp-internal/connection.ts",
+    needle: "retryOnTransientAuth",
   },
   {
     label: "A Kimi turn named only by its prompt receipt is counted",
@@ -780,11 +805,6 @@ const MARKERS = [
     needle: "private emitTurnFailureNotice(",
   },
   {
-    label: "Antigravity's unterminated last record is delivered",
-    path: "packages/server/src/server/agent/providers/antigravity/transcript-log.ts",
-    needle: "isCompleteTranscriptRecord(tail)",
-  },
-  {
     label: "ACP queued prompt serialization counter",
     path: "packages/server/src/server/agent/providers/acp-agent.ts",
     needle: "pendingQueuedPrompts",
@@ -793,31 +813,6 @@ const MARKERS = [
     label: "ACP 90s stale foreground turn force-close log",
     path: "packages/server/src/server/agent/providers/acp-agent.ts",
     needle: "stale_foreground_turn_force_closed",
-  },
-  {
-    label: "Antigravity full-access skip-permissions flag",
-    path: "packages/server/src/server/agent/providers/antigravity-acp-agent.ts",
-    needle: "ANTIGRAVITY_SKIP_PERMISSIONS_FLAG",
-  },
-  {
-    label: "Antigravity reactive wakeup turn id prefix",
-    path: "packages/server/src/server/agent/providers/antigravity/native-bridge.ts",
-    needle: "agy-wakeup-",
-  },
-  {
-    label: "Antigravity OAuth 401 expiry recovery",
-    path: "packages/server/src/server/agent/providers/antigravity/native-bridge.ts",
-    needle: "antigravity_oauth_401",
-  },
-  {
-    label: "Antigravity schedule/timer expiry grace",
-    path: "packages/server/src/server/agent/providers/antigravity/native-bridge.ts",
-    needle: "SCHEDULE_EXPIRY_GRACE_MS",
-  },
-  {
-    label: "Antigravity manage_task list id parser",
-    path: "packages/server/src/server/agent/providers/antigravity/transcript-log.ts",
-    needle: "parseManageTaskListIds",
   },
   {
     label: "Windows update installs silently on an explicit restart",
